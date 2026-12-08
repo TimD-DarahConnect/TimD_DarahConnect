@@ -13,7 +13,7 @@ class UserRegistrationTest extends DuskTestCase
     protected bool $seed = true;
 
     /**
-     * TC01_REG_01: Registrasi akun Pencari Darah dengan data valid.
+     * TC01_RG_01: Registrasi akun Pencari Darah dengan data valid.
      */
     public function test_seeker_can_register_with_valid_data(): void
     {
@@ -33,7 +33,7 @@ class UserRegistrationTest extends DuskTestCase
     }
 
     /**
-     * TC01_REG_02: Registrasi akun Pendonor beserta profil biologis valid.
+     * TC01_RG_02: Registrasi akun Pendonor beserta profil biologis valid.
      */
     public function test_donor_can_register_with_valid_biological_profile(): void
     {
@@ -56,7 +56,7 @@ class UserRegistrationTest extends DuskTestCase
     }
 
     /**
-     * TC01_REG_03: Registrasi ditolak jika menggunakan email yang sudah terdaftar.
+     * TC01_RG_03: Registrasi ditolak jika menggunakan email yang sudah terdaftar.
      */
     public function test_registration_rejects_duplicate_email(): void
     {
@@ -76,7 +76,7 @@ class UserRegistrationTest extends DuskTestCase
     }
 
     /**
-     * TC01_REG_04: Registrasi Pendonor ditolak jika berat badan < 45 kg atau usia < 17 tahun.
+     * TC01_RG_04: Registrasi Pendonor ditolak jika berat badan < 45 kg atau usia < 17 tahun.
      */
     public function test_donor_registration_rejects_under_minimum_weight_and_age(): void
     {
@@ -99,7 +99,7 @@ class UserRegistrationTest extends DuskTestCase
     }
 
     /**
-     * TC01_REG_05: Registrasi ditolak jika kata sandi < 8 karakter atau konfirmasi tidak cocok.
+     * TC01_RG_05: Registrasi ditolak jika kata sandi < 8 karakter atau konfirmasi tidak cocok.
      */
     public function test_registration_rejects_short_or_mismatched_password(): void
     {

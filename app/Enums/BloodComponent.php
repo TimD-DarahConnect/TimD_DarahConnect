@@ -30,6 +30,58 @@ enum BloodComponent: string
     }
 
     /**
+     * Standard shelf-life duration in days under proper blood bank cold-chain storage.
+     */
+    public function shelfLifeDays(): int
+    {
+        return match ($this) {
+            self::PRC => 42,
+            self::WB => 35,
+            self::TC => 5,
+            self::FFP => 365,
+        };
+    }
+
+    /**
+     * Minimum permitted cold-chain storage/transport temperature in Celsius.
+     */
+    public function storageTempMin(): float
+    {
+        return match ($this) {
+            self::PRC, self::WB => 2.0,
+            self::TC => 20.0,
+            self::FFP => -30.0,
+        };
+    }
+
+    /**
+     * Maximum permitted cold-chain storage/transport temperature in Celsius.
+     */
+    public function storageTempMax(): float
+    {
+        return match ($this) {
+            self::PRC, self::WB => 6.0,
+            self::TC => 24.0,
+            self::FFP => -18.0,
+        };
+    }
+
+    public function storageTempLabel(): string
+    {
+        return match ($this) {
+            self::PRC, self::WB => '2–6 °C (Blood Bank Refrigerator)',
+            self::TC => '20–24 °C (Platelet Agitator)',
+            self::FFP => '≤ -18 °C (Deep Freezer)',
+        };
+    }
+
+    public function isTemperatureWithinRange(float $temperatureCelsius): bool
+    {
+        return $temperatureCelsius >= $this->storageTempMin()
+            && $temperatureCelsius <= $this->storageTempMax();
+    }
+
+    /**
      * @return array<int, string>
      */
     public static function values(): array

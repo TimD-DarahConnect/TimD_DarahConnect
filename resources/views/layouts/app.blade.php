@@ -42,6 +42,30 @@
                     @endif
 
                     @auth
+                        @if (auth()->user()->isDonor() && Route::has('loyalty.card'))
+                            <a href="{{ route('loyalty.card') }}" class="dc-nav-pill {{ request()->routeIs('loyalty.*') ? 'active' : '' }}">
+                                E-Donor Card
+                            </a>
+                        @endif
+
+                        @if (auth()->user()->isUddStaff() && Route::has('inventory.units.index'))
+                            <a href="{{ route('inventory.units.index') }}" class="dc-nav-pill {{ request()->routeIs('inventory.*') ? 'active' : '' }}">
+                                Inventori Stok
+                            </a>
+                        @endif
+
+                        @if ((auth()->user()->isHospitalStaff() || auth()->user()->isUddStaff()) && Route::has('transfers.index'))
+                            <a href="{{ route('transfers.index') }}" class="dc-nav-pill {{ request()->routeIs('transfers.*') ? 'active' : '' }}">
+                                Transfer BDRS
+                            </a>
+                        @endif
+
+                        @if ((auth()->user()->isUddStaff() || auth()->user()->isAdmin()) && Route::has('analytics.index'))
+                            <a href="{{ route('analytics.index') }}" class="dc-nav-pill {{ request()->routeIs('analytics.*') ? 'active' : '' }}">
+                                Analitik
+                            </a>
+                        @endif
+
                         @if (Route::has('dashboard'))
                             <a href="{{ route('dashboard') }}" class="dc-nav-pill {{ request()->routeIs('dashboard*') ? 'active' : '' }}">
                                 Ruang Kerja

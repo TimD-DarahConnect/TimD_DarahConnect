@@ -16,7 +16,7 @@ class EditEmergencyRequestTest extends DuskTestCase
     protected bool $seed = true;
 
     /**
-     * TC04_EED_01: Melengkapi permohonan berstatus Draf dan mengirimkannya ke verifikasi UDD.
+     * TC04_ED_01: Melengkapi permohonan berstatus Draf dan mengirimkannya ke verifikasi UDD.
      */
     public function test_seeker_can_complete_draft_and_submit_to_udd(): void
     {
@@ -40,7 +40,7 @@ class EditEmergencyRequestTest extends DuskTestCase
     }
 
     /**
-     * TC04_EED_02: Memperbarui jumlah kantong darah pada permohonan berstatus Menunggu Verifikasi.
+     * TC04_ED_02: Memperbarui jumlah kantong darah pada permohonan berstatus Menunggu Verifikasi.
      */
     public function test_seeker_can_update_bags_while_pending_verification(): void
     {
@@ -59,7 +59,7 @@ class EditEmergencyRequestTest extends DuskTestCase
     }
 
     /**
-     * TC04_EED_03: Permohonan yang sudah masuk antrean verifikasi tidak dapat dikembalikan menjadi draf.
+     * TC04_ED_03: Permohonan yang sudah masuk antrean verifikasi tidak dapat dikembalikan menjadi draf.
      */
     public function test_pending_request_cannot_be_reverted_to_draft(): void
     {
@@ -77,7 +77,7 @@ class EditEmergencyRequestTest extends DuskTestCase
     }
 
     /**
-     * TC04_EED_04: Permohonan yang sudah disetujui UDD (active) dikunci dari pengeditan.
+     * TC04_ED_04: Permohonan yang sudah disetujui UDD (active) dikunci dari pengeditan.
      */
     public function test_active_request_is_locked_from_editing(): void
     {
@@ -93,7 +93,7 @@ class EditEmergencyRequestTest extends DuskTestCase
     }
 
     /**
-     * TC04_EED_05: Pencari Darah lain ditolak (403) saat mengakses halaman edit permohonan yang bukan miliknya.
+     * TC04_ED_05: Pencari Darah lain ditolak (403) saat mengakses halaman edit permohonan yang bukan miliknya.
      */
     public function test_other_seeker_cannot_edit_someone_elses_request(): void
     {

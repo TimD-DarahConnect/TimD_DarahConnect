@@ -15,7 +15,7 @@ class CreateEmergencyRequestTest extends DuskTestCase
     protected bool $seed = true;
 
     /**
-     * TC03_ERQ_01: Pencari Darah mengajukan permohonan darah darurat lengkap disertai surat rujukan.
+     * TC03_ER_01: Pencari Darah mengajukan permohonan darah darurat lengkap disertai surat rujukan.
      */
     public function test_seeker_can_submit_complete_emergency_request(): void
     {
@@ -36,18 +36,16 @@ class CreateEmergencyRequestTest extends DuskTestCase
                 ->value('#needed_at', now()->addDay()->format('Y-m-d\TH:i'))
                 ->select('facility_id', (string) $hospital->id)
                 ->type('ward_room', 'Ruang ICU Bed 03')
-                ->type('doctor_name', 'dr. Lorem Ipsum, Sp.Pg')
+                ->type('doctor_name', 'dr. Arief Budiman, Sp.PD')
                 ->attach('referral_letter', $pdfPath)
-                ->pause(1000)
                 ->press('Ajukan ke Verifikasi UDD')
-                ->pause(2000)
                 ->assertSee('Siti Aminah')
                 ->assertSee('Menunggu Verifikasi');
         });
     }
 
     /**
-     * TC03_ERQ_02: Pencari Darah menyimpan permohonan sebagai Draf tanpa surat rujukan dokter.
+     * TC03_ER_02: Pencari Darah menyimpan permohonan sebagai Draf tanpa surat rujukan dokter.
      */
     public function test_seeker_can_save_emergency_request_as_draft(): void
     {
@@ -62,14 +60,13 @@ class CreateEmergencyRequestTest extends DuskTestCase
                 ->select('urgency_level', 'urgent')
                 ->select('facility_id', (string) $hospital->id)
                 ->press('Simpan sebagai Draf')
-                ->pause(2000)
                 ->assertSee('Draf permohonan darah')
                 ->assertSee('Ahmad Fauzi Draf');
         });
     }
 
     /**
-     * TC03_ERQ_03: Pengajuan verifikasi ditolak jika surat rujukan dokter belum dilampirkan.
+     * TC03_ER_03: Pengajuan verifikasi ditolak jika surat rujukan dokter belum dilampirkan.
      */
     public function test_final_submission_requires_referral_letter(): void
     {
@@ -90,14 +87,13 @@ class CreateEmergencyRequestTest extends DuskTestCase
                 ->type('ward_room', 'Bangsal Melati 02')
                 ->type('doctor_name', 'dr. Hendra, Sp.PD')
                 ->press('Ajukan ke Verifikasi UDD')
-                ->pause(2000)
                 ->assertPathIs('/emergency-requests/create')
                 ->assertSee('Berkas surat rujukan dokter wajib dilampirkan');
         });
     }
 
     /**
-     * TC03_ERQ_04: Validasi batas nilai klinis (kantong > 20 dan Hb < 1.5 g/dL).
+     * TC03_ER_04: Validasi batas nilai klinis (kantong > 20 dan Hb < 1.5 g/dL).
      */
     public function test_form_validates_bags_and_hemoglobin_boundaries(): void
     {
@@ -127,7 +123,7 @@ class CreateEmergencyRequestTest extends DuskTestCase
     }
 
     /**
-     * TC03_ERQ_05: Menolak berkas surat rujukan dengan format ekstensi tidak didukung.
+     * TC03_ER_05: Menolak berkas surat rujukan dengan format ekstensi tidak didukung.
      */
     public function test_referral_letter_rejects_invalid_file_format(): void
     {
