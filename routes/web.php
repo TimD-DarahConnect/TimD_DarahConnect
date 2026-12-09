@@ -35,6 +35,12 @@ $featureRouteFiles = [
     'donor-commitments.php',
     'donation-schedules.php',
     'session-bookings.php',
+    'clinical-donations.php',
+    'blood-inventory.php',
+    'transfusion-handovers.php',
+    'inter-facility-transfers.php',
+    'donor-loyalty.php',
+    'executive-analytics.php',
 ];
 
 foreach ($featureRouteFiles as $routeFile) {
