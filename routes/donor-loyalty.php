@@ -1,0 +1,17 @@
+<?php
+
+use App\Http\Controllers\DonorLoyalty\DonorCardController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('donor/loyalty')
+    ->name('loyalty.')
+    ->group(function () {
+        Route::middleware(['auth', 'role:pendonor'])->group(function () {
+            Route::get('/card', [DonorCardController::class, 'show'])->name('card');
+            Route::post('/card/rotate-token', [DonorCardController::class, 'rotate'])->name('card.rotate');
+        });
+
+        Route::middleware(['auth', 'role:petugas_udd,admin'])->group(function () {
+            Route::post('/card/verify', [DonorCardController::class, 'verify'])->name('card.verify');
+        });
+    });
