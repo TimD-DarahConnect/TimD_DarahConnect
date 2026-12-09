@@ -21,7 +21,8 @@ class BookingTicketController extends Controller
 {
     public function __construct(
         private readonly BookingTicketQrService $qrService
-    ) {}
+    ) {
+    }
 
     /**
      * Display the Apple Wallet-style digital QR booking pass for a confirmed & screened donor reservation.
@@ -40,9 +41,9 @@ class BookingTicketController extends Controller
 
         $isOwnerDonor = $user->isDonor() && (int) $booking->donor_id === (int) $user->id;
         $isAuthorizedStaff = $user->isAdmin()
-            || ($user->isUddStaff() && (! $user->facility_id || (int) $booking->schedule?->facility_id === (int) $user->facility_id));
+            || ($user->isUddStaff() && (!$user->facility_id || (int) $booking->schedule?->facility_id === (int) $user->facility_id));
 
-        if (! $isOwnerDonor && ! $isAuthorizedStaff) {
+        if (!$isOwnerDonor && !$isAuthorizedStaff) {
             abort(403, 'Anda tidak berwenang mengakses tiket digital reservasi ini.');
         }
 
@@ -55,7 +56,7 @@ class BookingTicketController extends Controller
                 ->with('status', 'Selesaikan 20 kuesioner penapisan mandiri (anamnesis) terlebih dahulu sebelum tiket QR digital diterbitkan.');
         }
 
-        if (! $booking->hasDigitalTicket()) {
+        if (!$booking->hasDigitalTicket()) {
             return redirect()
                 ->route('bookings.show', $booking)
                 ->with('warning', 'Tiket QR digital hanya berlaku bagi reservasi aktif yang telah terkonfirmasi lolos anamnesis.');
@@ -109,7 +110,7 @@ class BookingTicketController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (! $lockedBooking->canBeRescheduled()) {
+            if (!$lockedBooking->canBeRescheduled()) {
                 return 'not_reschedulable';
             }
 
@@ -131,7 +132,7 @@ class BookingTicketController extends Controller
             /** @var DonationSession|null $newSession */
             $newSession = $lockedSessions->get($targetSessionId);
 
-            if (! $oldSession || ! $newSession || ! $newSession->schedule) {
+            if (!$oldSession || !$newSession || !$newSession->schedule) {
                 return 'unavailable';
             }
 
@@ -167,7 +168,7 @@ class BookingTicketController extends Controller
         if ($outcome === 'not_reschedulable') {
             return redirect()
                 ->route('bookings.show', $booking)
-                ->with('warning', 'Reservasi ini sudah mencapai batas maksimal penjadwalan ulang ('.DonorBooking::MAX_RESCHEDULE_COUNT.' kali) atau statusnya sudah tidak aktif.');
+                ->with('warning', 'Reservasi ini sudah mencapai batas maksimal penjadwalan ulang (' . DonorBooking::MAX_RESCHEDULE_COUNT . ' kali) atau statusnya sudah tidak aktif.');
         }
 
         if ($outcome !== 'rescheduled') {
@@ -183,7 +184,7 @@ class BookingTicketController extends Controller
 
         return redirect()->to($destinationRoute)->with(
             'success',
-            'Jadwal kedatangan donor berhasil dipindahkan ke '.$refreshed?->schedule?->service_date?->translatedFormat('d M Y').' ('.$refreshed?->session?->session_label.'). Token QR tiket digital Anda telah diperbarui.'
+            'Jadwal kedatangan donor berhasil dipindahkan ke ' . $refreshed?->schedule?->service_date?->translatedFormat('d M Y') . ' (' . $refreshed?->session?->session_label . '). Token QR tiket digital Anda telah diperbarui.'
         );
     }
 
@@ -201,7 +202,7 @@ class BookingTicketController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (! $lockedBooking->canBeCancelled()) {
+            if (!$lockedBooking->canBeCancelled()) {
                 return ['cancelled' => false, 'released_quota' => false];
             }
 
@@ -228,7 +229,7 @@ class BookingTicketController extends Controller
             return ['cancelled' => true, 'released_quota' => $heldQuota];
         });
 
-        if (! $result['cancelled']) {
+        if (!$result['cancelled']) {
             return redirect()
                 ->route('bookings.show', $booking)
                 ->with('warning', 'Reservasi ini sudah berstatus tidak aktif sehingga tidak dapat dibatalkan ulang.');
@@ -258,7 +259,7 @@ class BookingTicketController extends Controller
             ->get()
             ->map(function (DonationSchedule $schedule) use ($booking): DonationSchedule {
                 $availableSessions = $schedule->sessions->filter(
-                    fn (DonationSession $session): bool => (int) $session->id !== (int) $booking->donation_session_id
+                    fn(DonationSession $session): bool => (int) $session->id !== (int) $booking->donation_session_id
                         && $session->isBookable()
                 )->values();
 
@@ -266,7 +267,7 @@ class BookingTicketController extends Controller
 
                 return $schedule;
             })
-            ->filter(fn (DonationSchedule $schedule): bool => $schedule->sessions->isNotEmpty())
+            ->filter(fn(DonationSchedule $schedule): bool => $schedule->sessions->isNotEmpty())
             ->values();
     }
 }

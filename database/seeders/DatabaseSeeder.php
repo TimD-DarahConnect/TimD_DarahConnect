@@ -22,5 +22,19 @@ class DatabaseSeeder extends Seeder
             ScreeningQuestionSeeder::class,
             DonorBookingSeeder::class,
         ]);
+
+        $modularSeeders = [
+            'Database\\Seeders\\ClinicalDonationSeeder',
+            'Database\\Seeders\\BloodInventorySeeder',
+            'Database\\Seeders\\TransfusionHandoverSeeder',
+            'Database\\Seeders\\InterFacilityTransferSeeder',
+            'Database\\Seeders\\DonorLoyaltySeeder',
+        ];
+
+        foreach ($modularSeeders as $seederClass) {
+            if (class_exists($seederClass)) {
+                $this->call($seederClass);
+            }
+        }
     }
 }
