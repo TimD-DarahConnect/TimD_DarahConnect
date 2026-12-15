@@ -2,17 +2,23 @@
 
 namespace Database\Seeders;
 
+use App\Enums\BloodComponent;
+use App\Enums\BloodDonationStatus;
+use App\Enums\BloodType;
 use App\Enums\PhysicalExaminationStatus;
+use App\Enums\Rhesus;
+use App\Models\BloodDonation;
 use App\Models\DonorBooking;
 use App\Models\Facility;
 use App\Models\PhysicalExamination;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 
 class ClinicalDonationSeeder extends Seeder
 {
     /**
-     * Seed realistic pre-donor physical examination records (eligible & temporarily deferred)
+     * Seed realistic pre-donor physical examination & phlebotomy collection records
      * so UDD clinical queues and operational metrics display authentic clinical data immediately.
      */
     public function run(): void
@@ -84,6 +90,56 @@ class ClinicalDonationSeeder extends Seeder
                     'examined_at' => now()->subDays(1),
                 ]
             );
+
+            // Seed a completed eligible physical exam paired with a recorded phlebotomy bag awaiting IMLTD lab screening
+            $completedExam = PhysicalExamination::updateOrCreate(
+                ['exam_code' => 'DC-EXM-SEED03'],
+                [
+                    'facility_id' => $uddBandung->id,
+                    'examiner_id' => $examiner->id,
+                    'donor_id' => $donor->id,
+                    'donor_booking_id' => null,
+                    'donor_commitment_id' => null,
+                    'checkin_channel' => PhysicalExamination::CHANNEL_WALK_IN,
+                    'systolic_bp' => 122,
+                    'diastolic_bp' => 78,
+                    'hemoglobin_level' => 14.8,
+                    'weight_kg' => 68.0,
+                    'body_temperature_c' => 36.6,
+                    'pulse_bpm' => 72,
+                    'arm_skin_healthy' => true,
+                    'eligibility_status' => PhysicalExaminationStatus::ELIGIBLE->value,
+                    'recommended_bag_volume_ml' => 450,
+                    'deferral_reasons' => [],
+                    'deferred_until' => null,
+                    'clinical_notes' => 'Tanda vital optimal, lolos skrining fisik pra-donor untuk penyadapan 450 ml.',
+                    'examined_at' => now()->subDays(2)->subHour(),
+                ]
+            );
+
+            if (Schema::hasTable('blood_donations')) {
+                BloodDonation::updateOrCreate(
+                    ['donation_code' => 'DC-DON-SEED01'],
+                    [
+                        'bag_barcode' => 'DC-FLB-SEED01',
+                        'physical_examination_id' => $completedExam->id,
+                        'facility_id' => $uddBandung->id,
+                        'donor_id' => $donor->id,
+                        'phlebotomist_id' => $examiner->id,
+                        'blood_type' => $donor->blood_type?->value ?? BloodType::O->value,
+                        'rhesus' => $donor->rhesus?->value ?? Rhesus::POSITIVE->value,
+                        'component_type' => BloodComponent::PRC->value,
+                        'bag_type' => BloodDonation::BAG_TRIPLE,
+                        'volume_ml' => 450,
+                        'venipuncture_arm' => 'left',
+                        'duration_minutes' => 9,
+                        'donor_reaction' => BloodDonation::REACTION_NONE,
+                        'reaction_notes' => 'Aliran darah lancar tanpa komplikasi, pendonor beristirahat 15 menit dan menerima suplemen zat besi.',
+                        'status' => BloodDonationStatus::AWAITING_IMLTD->value,
+                        'collected_at' => now()->subDays(2),
+                    ]
+                );
+            }
         }
     }
 }
