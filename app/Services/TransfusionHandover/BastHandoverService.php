@@ -114,10 +114,6 @@ class BastHandoverService
                 ]);
             }
 
-            if ($crossmatch->bloodRequest) {
-                app(RequestFulfillmentSyncService::class)->syncRequestFulfillment($crossmatch->bloodRequest);
-            }
-
             return $bast;
         });
     }
@@ -145,11 +141,6 @@ class BastHandoverService
         }
 
         $bast->update($updates);
-        $bast->loadMissing('bloodRequest');
-
-        if ($bast->bloodRequest) {
-            app(RequestFulfillmentSyncService::class)->syncRequestFulfillment($bast->bloodRequest);
-        }
 
         return $bast->fresh();
     }

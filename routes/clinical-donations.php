@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Controllers\ClinicalDonation\BloodDonationController;
-use App\Http\Controllers\ClinicalDonation\ImltdScreeningController;
 use App\Http\Controllers\ClinicalDonation\PhysicalExaminationController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,12 +24,4 @@ Route::middleware(['auth', 'role:petugas_udd,admin'])
         Route::get('/donations/{donation}', [BloodDonationController::class, 'show'])
             ->whereNumber('donation')
             ->name('donations.show');
-
-        // IMLTD 4-parameter infectious disease laboratory screening
-        Route::get('/screenings', [ImltdScreeningController::class, 'index'])->name('screenings.index');
-        Route::get('/screenings/create', [ImltdScreeningController::class, 'create'])->name('screenings.create');
-        Route::post('/screenings', [ImltdScreeningController::class, 'store'])->name('screenings.store');
-        Route::get('/screenings/{screening}', [ImltdScreeningController::class, 'show'])
-            ->whereNumber('screening')
-            ->name('screenings.show');
     });

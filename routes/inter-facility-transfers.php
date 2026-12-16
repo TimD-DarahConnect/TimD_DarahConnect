@@ -2,26 +2,18 @@
 
 use App\Http\Controllers\InterFacilityTransfer\BloodTransferRequestController;
 use App\Http\Controllers\InterFacilityTransfer\TransferDispatchController;
-use App\Http\Controllers\InterFacilityTransfer\TransferReceiptController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('transfers')
     ->name('transfers.')
     ->group(function () {
-        // BDRS hospital submission, cancellation & physical arrival digital receipt
+        // BDRS hospital submission & cancellation
         Route::middleware(['auth', 'role:petugas_rs,admin'])->group(function () {
             Route::get('/create', [BloodTransferRequestController::class, 'create'])->name('create');
             Route::post('/', [BloodTransferRequestController::class, 'store'])->name('store');
             Route::patch('/{transfer}/cancel', [BloodTransferRequestController::class, 'cancel'])
                 ->whereNumber('transfer')
                 ->name('cancel');
-
-            Route::get('/{transfer}/receive', [TransferReceiptController::class, 'create'])
-                ->whereNumber('transfer')
-                ->name('receive.create');
-            Route::post('/{transfer}/receive', [TransferReceiptController::class, 'store'])
-                ->whereNumber('transfer')
-                ->name('receive.store');
         });
 
         // UDD stock authorization, coolbox seal & cold-chain dispatch

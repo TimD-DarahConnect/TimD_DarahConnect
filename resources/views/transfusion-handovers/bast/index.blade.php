@@ -28,12 +28,6 @@
             </div>
 
             <div class="d-flex flex-wrap gap-2">
-                @if (Route::has('handovers.fulfillment.index'))
-                    <a href="{{ route('handovers.fulfillment.index') }}" class="btn btn-dc-secondary">
-                        <i class="bi bi-check2-all"></i>
-                        Progres Pemenuhan
-                    </a>
-                @endif
                 @if ($isStaff)
                     <a href="{{ route('handovers.crossmatches.index') }}" class="btn btn-dc-secondary">
                         <i class="bi bi-clipboard2-pulse"></i>
