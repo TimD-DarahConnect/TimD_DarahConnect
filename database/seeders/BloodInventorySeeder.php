@@ -10,6 +10,7 @@ use App\Enums\Rhesus;
 use App\Models\BloodUnit;
 use App\Models\Facility;
 use App\Models\InventoryMutation;
+use App\Models\InventoryThreshold;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
@@ -251,6 +252,32 @@ class BloodInventorySeeder extends Seeder
                     'mutated_at' => now()->subHours(3),
                 ]
             );
+        }
+
+        if (Schema::hasTable('inventory_thresholds')) {
+            $baselineThresholds = [
+                [BloodType::O->value, Rhesus::POSITIVE->value, BloodComponent::PRC->value, 4, 6],
+                [BloodType::A->value, Rhesus::POSITIVE->value, BloodComponent::PRC->value, 3, 5],
+                [BloodType::B->value, Rhesus::POSITIVE->value, BloodComponent::PRC->value, 3, 5],
+                [BloodType::O->value, Rhesus::NEGATIVE->value, BloodComponent::PRC->value, 2, 3],
+                [BloodType::A->value, Rhesus::POSITIVE->value, BloodComponent::TC->value, 2, 4],
+            ];
+
+            foreach ($baselineThresholds as [$bt, $rh, $comp, $minSafe, $warnBuf]) {
+                InventoryThreshold::updateOrCreate(
+                    [
+                        'facility_id' => $uddBandung->id,
+                        'blood_type' => $bt,
+                        'rhesus' => $rh,
+                        'component_type' => $comp,
+                    ],
+                    [
+                        'minimum_safe_bags' => $minSafe,
+                        'warning_buffer_bags' => $warnBuf,
+                        'updated_by' => $recorder->id,
+                    ]
+                );
+            }
         }
     }
 }
