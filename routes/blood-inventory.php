@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BloodInventory\BloodInventoryController;
 use App\Http\Controllers\BloodInventory\InventoryMutationController;
+use App\Http\Controllers\BloodInventory\StockAlertController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', 'role:petugas_udd,admin'])
@@ -23,4 +24,9 @@ Route::middleware(['auth', 'role:petugas_udd,admin'])
         Route::get('/mutations/{mutation}', [InventoryMutationController::class, 'show'])
             ->whereNumber('mutation')
             ->name('mutations.show');
+
+        // Minimum stock alerts (8x4 matrix), threshold configuration & IMLTD-cleared fast intake
+        Route::get('/alerts', [StockAlertController::class, 'index'])->name('alerts.index');
+        Route::put('/alerts/thresholds', [StockAlertController::class, 'updateThreshold'])->name('alerts.thresholds.update');
+        Route::post('/alerts/intake', [StockAlertController::class, 'intakeCleared'])->name('alerts.intake');
     });
