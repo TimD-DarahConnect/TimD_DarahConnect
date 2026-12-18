@@ -9,12 +9,11 @@ use App\Enums\Rhesus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ClinicalDonation\StoreBloodDonationRequest;
 use App\Models\BloodDonation;
-use App\Models\Facility;
 use App\Models\PhysicalExamination;
 use App\Services\ClinicalDonation\PhlebotomyService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class BloodDonationController extends Controller
@@ -29,25 +28,24 @@ class BloodDonationController extends Controller
     public function index(Request $request): View
     {
         $staff = $request->user();
-        $facility = $staff->facility_id ? Facility::find($staff->facility_id) : null;
+        $facilityId = $staff->isUddStaff() ? $staff->facility_id : null;
 
         $statusFilter = (string) $request->query('status', '');
         $componentFilter = (string) $request->query('component', '');
         $search = trim((string) $request->query('q', ''));
 
-        $donationsQuery = BloodDonation::query()
+        $summaryBase = BloodDonation::query()
+            ->when($facilityId, fn (Builder $query) => $query->forFacility($facilityId));
+
+        $donationsQuery = (clone $summaryBase)
             ->with(['donor', 'phlebotomist', 'facility', 'physicalExamination'])
             ->latest('collected_at');
 
-        if ($staff->isUddStaff() && $facility !== null) {
-            $donationsQuery->forFacility($facility->id);
-        }
-
-        if ($statusFilter !== '' && in_array($statusFilter, BloodDonationStatus::values(), true)) {
+        if (BloodDonationStatus::tryFrom($statusFilter)) {
             $donationsQuery->where('status', $statusFilter);
         }
 
-        if ($componentFilter !== '' && in_array($componentFilter, BloodComponent::values(), true)) {
+        if (BloodComponent::tryFrom($componentFilter)) {
             $donationsQuery->where('component_type', $componentFilter);
         }
 
@@ -61,34 +59,13 @@ class BloodDonationController extends Controller
 
         $donations = $donationsQuery->paginate(10)->withQueryString();
 
-        // Eligible physical examinations still awaiting phlebotomy
-        $readyExamsQuery = PhysicalExamination::query()
-            ->with(['donor', 'facility', 'booking', 'commitment'])
-            ->eligible()
-            ->whereNotExists(function ($sub): void {
-                $sub->select(DB::raw(1))
-                    ->from('blood_donations')
-                    ->whereColumn('blood_donations.physical_examination_id', 'physical_examinations.id');
-            })
-            ->latest('examined_at');
-
-        if ($staff->isUddStaff() && $facility !== null) {
-            $readyExamsQuery->forFacility($facility->id);
-        }
-
-        $readyExaminations = $readyExamsQuery->limit(10)->get();
-
-        // Facility-scoped KPI summary
-        $summaryBase = BloodDonation::query();
-        if ($staff->isUddStaff() && $facility !== null) {
-            $summaryBase->forFacility($facility->id);
-        }
+        $readyExaminations = $this->readyExaminations($facilityId)->limit(10)->get();
 
         $summary = [
-            'total_bags' => (clone $summaryBase)->count(),
+            'total_bags' => $summaryBase->count(),
             'awaiting_imltd' => (clone $summaryBase)->awaitingImltd()->count(),
             'cleared_imltd' => (clone $summaryBase)->cleared()->count(),
-            'total_liters' => round(((int) (clone $summaryBase)->sum('volume_ml')) / 1000, 2),
+            'total_liters' => round(((int) $summaryBase->sum('volume_ml')) / 1000, 2),
             'ready_queue' => $readyExaminations->count(),
         ];
 
@@ -96,7 +73,7 @@ class BloodDonationController extends Controller
             'donations' => $donations,
             'readyExaminations' => $readyExaminations,
             'summary' => $summary,
-            'facility' => $facility,
+            'facility' => $staff->facility,
             'statusFilter' => $statusFilter,
             'componentFilter' => $componentFilter,
             'search' => $search,
@@ -111,40 +88,21 @@ class BloodDonationController extends Controller
     public function create(Request $request): View
     {
         $staff = $request->user();
-        $facility = $staff->facility_id ? Facility::find($staff->facility_id) : null;
+        $facilityId = $staff->isUddStaff() ? $staff->facility_id : null;
 
-        $readyExamsQuery = PhysicalExamination::query()
-            ->with(['donor.region', 'facility', 'booking', 'commitment'])
-            ->eligible()
-            ->whereNotExists(function ($sub): void {
-                $sub->select(DB::raw(1))
-                    ->from('blood_donations')
-                    ->whereColumn('blood_donations.physical_examination_id', 'physical_examinations.id');
-            })
-            ->latest('examined_at');
-
-        if ($staff->isUddStaff() && $facility !== null) {
-            $readyExamsQuery->forFacility($facility->id);
-        }
-
-        $readyExaminations = $readyExamsQuery->limit(50)->get();
+        $query = $this->readyExaminations($facilityId)->with('donor.region');
+        $readyExaminations = (clone $query)->limit(50)->get();
 
         $selectedExam = null;
         if ($request->filled('examination_id')) {
-            $selectedExam = $readyExaminations->firstWhere('id', (int) $request->query('examination_id'));
+            $examId = (int) $request->query('examination_id');
+            $selectedExam = $readyExaminations->find($examId);
 
             if (! $selectedExam) {
-                $candidate = PhysicalExamination::with(['donor.region', 'facility', 'booking', 'commitment'])
-                    ->find((int) $request->query('examination_id'));
+                $selectedExam = $query->find($examId);
 
-                if (
-                    $candidate
-                    && $candidate->isEligible()
-                    && ! $candidate->hasPhlebotomyRecord()
-                    && (! $staff->isUddStaff() || $facility === null || $candidate->facility_id === $facility->id)
-                ) {
-                    $selectedExam = $candidate;
-                    $readyExaminations->prepend($candidate);
+                if ($selectedExam) {
+                    $readyExaminations->prepend($selectedExam);
                 }
             }
         }
@@ -152,7 +110,7 @@ class BloodDonationController extends Controller
         return view('clinical-donations.donations.create', [
             'readyExaminations' => $readyExaminations,
             'selectedExam' => $selectedExam,
-            'facility' => $facility,
+            'facility' => $staff->facility,
             'suggestedBarcode' => BloodDonation::generateUniqueBagBarcode(),
             'components' => BloodComponent::cases(),
             'bagTypeOptions' => BloodDonation::bagTypeOptions(),
@@ -212,5 +170,15 @@ class BloodDonationController extends Controller
             'donation' => $donation,
             'barcodeSvg' => $this->phlebotomyService->renderBagBarcodeSvg($donation->bag_barcode),
         ]);
+    }
+
+    private function readyExaminations(?int $facilityId): Builder
+    {
+        return PhysicalExamination::query()
+            ->with(['donor', 'facility', 'booking', 'commitment'])
+            ->eligible()
+            ->doesntHave('bloodDonation')
+            ->when($facilityId, fn (Builder $query) => $query->forFacility($facilityId))
+            ->latest('examined_at');
     }
 }
