@@ -3,16 +3,17 @@
 namespace App\Models;
 
 use App\Enums\PhysicalExaminationStatus;
+use App\Models\Concerns\GeneratesUniqueCodes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 
 class PhysicalExamination extends Model
 {
+    use GeneratesUniqueCodes;
     use HasFactory;
 
     public const CHANNEL_BOOKING_QR = 'booking_qr';
@@ -20,66 +21,36 @@ class PhysicalExamination extends Model
     public const CHANNEL_WALK_IN = 'walk_in';
 
     protected $fillable = [
-        'exam_code',
-        'facility_id',
-        'examiner_id',
-        'donor_id',
-        'donor_booking_id',
-        'donor_commitment_id',
-        'checkin_channel',
-        'systolic_bp',
-        'diastolic_bp',
-        'hemoglobin_level',
-        'weight_kg',
-        'body_temperature_c',
-        'pulse_bpm',
-        'arm_skin_healthy',
-        'eligibility_status',
-        'recommended_bag_volume_ml',
-        'deferral_reasons',
-        'deferred_until',
-        'clinical_notes',
-        'examined_at',
+        'exam_code', 'facility_id', 'examiner_id', 'donor_id', 'donor_booking_id', 'donor_commitment_id', 'checkin_channel',
+        'systolic_bp', 'diastolic_bp', 'hemoglobin_level', 'weight_kg', 'body_temperature_c', 'pulse_bpm', 'arm_skin_healthy',
+        'eligibility_status', 'recommended_bag_volume_ml', 'deferral_reasons', 'deferred_until', 'clinical_notes', 'examined_at',
     ];
 
     protected static function booted(): void
     {
-        static::creating(function (self $exam): void {
-            if (empty($exam->exam_code)) {
-                $exam->exam_code = self::generateUniqueCode();
-            }
+        static::creating(fn (self $exam) => $exam->applyCreationDefaults());
+    }
 
-            if (empty($exam->examined_at)) {
-                $exam->examined_at = now();
-            }
-        });
+    public function applyCreationDefaults(): void
+    {
+        $this->exam_code = $this->exam_code ?: self::generateUniqueCode();
+        $this->examined_at = $this->examined_at ?: now();
     }
 
     protected function casts(): array
     {
         return [
-            'systolic_bp' => 'integer',
-            'diastolic_bp' => 'integer',
-            'hemoglobin_level' => 'float',
-            'weight_kg' => 'float',
-            'body_temperature_c' => 'float',
-            'pulse_bpm' => 'integer',
-            'arm_skin_healthy' => 'boolean',
-            'eligibility_status' => PhysicalExaminationStatus::class,
-            'recommended_bag_volume_ml' => 'integer',
-            'deferral_reasons' => 'array',
-            'deferred_until' => 'date',
-            'examined_at' => 'datetime',
+            'systolic_bp' => 'integer', 'diastolic_bp' => 'integer', 'pulse_bpm' => 'integer',
+            'hemoglobin_level' => 'float', 'weight_kg' => 'float', 'body_temperature_c' => 'float',
+            'arm_skin_healthy' => 'boolean', 'eligibility_status' => PhysicalExaminationStatus::class,
+            'recommended_bag_volume_ml' => 'integer', 'deferral_reasons' => 'array',
+            'deferred_until' => 'date', 'examined_at' => 'datetime',
         ];
     }
 
     public static function generateUniqueCode(): string
     {
-        do {
-            $code = 'DC-EXM-'.now()->format('ymd').'-'.Str::upper(Str::random(4));
-        } while (self::where('exam_code', $code)->exists());
-
-        return $code;
+        return self::generateUniqueDailyCode('exam_code', 'DC-EXM', 4);
     }
 
     public function facility(): BelongsTo
@@ -132,13 +103,8 @@ class PhysicalExamination extends Model
 
     public function hasPhlebotomyRecord(): bool
     {
-        if (! Schema::hasTable('blood_donations')) {
-            return false;
-        }
-
-        return DB::table('blood_donations')
-            ->where('physical_examination_id', $this->id)
-            ->exists();
+        return Schema::hasTable('blood_donations')
+            && DB::table('blood_donations')->where('physical_examination_id', $this->id)->exists();
     }
 
     public function getBloodPressureLabelAttribute(): string

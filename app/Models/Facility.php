@@ -12,29 +12,15 @@ class Facility extends Model
     use HasFactory;
 
     public const TYPE_UDD = 'udd';
+
     public const TYPE_HOSPITAL = 'hospital';
 
     protected $fillable = [
-        'region_id',
-        'code',
-        'name',
-        'type',
-        'address',
-        'phone',
-        'operating_hours',
-        'latitude',
-        'longitude',
-        'is_active',
+        'region_id', 'code', 'name', 'type', 'address',
+        'phone', 'operating_hours', 'latitude', 'longitude', 'is_active',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'latitude' => 'float',
-            'longitude' => 'float',
-            'is_active' => 'boolean',
-        ];
-    }
+    protected $casts = ['latitude' => 'float', 'longitude' => 'float', 'is_active' => 'boolean'];
 
     public function region(): BelongsTo
     {
