@@ -3,23 +3,22 @@
 namespace App\Http\Requests\SessionBooking;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreSessionBookingRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null && $this->user()->isDonor();
+        return $this->user()?->isDonor() === true;
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, string>
      */
     public function rules(): array
     {
         return [
-            'donation_type' => ['required', Rule::in(['WB', 'APHERESIS'])],
-            'donor_notes' => ['nullable', 'string', 'max:350'],
+            'donation_type' => 'required|in:WB,APHERESIS',
+            'donor_notes' => 'nullable|string|max:350',
         ];
     }
 

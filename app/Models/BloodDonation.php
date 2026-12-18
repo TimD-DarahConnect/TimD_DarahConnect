@@ -6,6 +6,8 @@ use App\Enums\BloodComponent;
 use App\Enums\BloodDonationStatus;
 use App\Enums\BloodType;
 use App\Enums\Rhesus;
+use App\Models\Concerns\GeneratesUniqueCodes;
+use App\Models\Concerns\HasBloodGroupAndFacilityScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +18,8 @@ use Illuminate\Support\Str;
 
 class BloodDonation extends Model
 {
+    use GeneratesUniqueCodes;
+    use HasBloodGroupAndFacilityScope;
     use HasFactory;
 
     public const BAG_SINGLE = 'single';
@@ -30,75 +34,41 @@ class BloodDonation extends Model
     public const REACTION_VASOVAGAL = 'vasovagal_syncope';
 
     protected $fillable = [
-        'donation_code',
-        'bag_barcode',
-        'physical_examination_id',
-        'facility_id',
-        'donor_id',
-        'phlebotomist_id',
-        'blood_type',
-        'rhesus',
-        'component_type',
-        'bag_type',
-        'volume_ml',
-        'venipuncture_arm',
-        'duration_minutes',
-        'donor_reaction',
-        'reaction_notes',
-        'status',
-        'collected_at',
+        'donation_code', 'bag_barcode', 'physical_examination_id', 'facility_id', 'donor_id', 'phlebotomist_id',
+        'blood_type', 'rhesus', 'component_type', 'bag_type', 'volume_ml',
+        'venipuncture_arm', 'duration_minutes', 'donor_reaction', 'reaction_notes', 'status', 'collected_at',
     ];
 
     protected static function booted(): void
     {
-        static::creating(function (self $donation): void {
-            if (empty($donation->donation_code)) {
-                $donation->donation_code = self::generateUniqueDonationCode();
-            }
+        static::creating(fn (self $donation) => $donation->applyCreationDefaults());
+    }
 
-            if (empty($donation->bag_barcode)) {
-                $donation->bag_barcode = self::generateUniqueBagBarcode();
-            }
-
-            if (empty($donation->collected_at)) {
-                $donation->collected_at = now();
-            }
-
-            if (empty($donation->status)) {
-                $donation->status = BloodDonationStatus::AWAITING_IMLTD;
-            }
-        });
+    public function applyCreationDefaults(): void
+    {
+        $this->donation_code = $this->donation_code ?: self::generateUniqueDonationCode();
+        $this->bag_barcode = $this->bag_barcode ?: self::generateUniqueBagBarcode();
+        $this->collected_at = $this->collected_at ?: now();
+        $this->status = $this->status ?: BloodDonationStatus::AWAITING_IMLTD;
     }
 
     protected function casts(): array
     {
         return [
-            'blood_type' => BloodType::class,
-            'rhesus' => Rhesus::class,
-            'component_type' => BloodComponent::class,
-            'status' => BloodDonationStatus::class,
-            'volume_ml' => 'integer',
-            'duration_minutes' => 'integer',
-            'collected_at' => 'datetime',
+            'blood_type' => BloodType::class, 'rhesus' => Rhesus::class,
+            'component_type' => BloodComponent::class, 'status' => BloodDonationStatus::class,
+            'volume_ml' => 'integer', 'duration_minutes' => 'integer', 'collected_at' => 'datetime',
         ];
     }
 
     public static function generateUniqueDonationCode(): string
     {
-        do {
-            $code = 'DC-DON-'.now()->format('ymd').'-'.Str::upper(Str::random(4));
-        } while (self::where('donation_code', $code)->exists());
-
-        return $code;
+        return self::generateUniqueDailyCode('donation_code', 'DC-DON', 4);
     }
 
     public static function generateUniqueBagBarcode(): string
     {
-        do {
-            $code = 'DC-FLB-'.now()->format('ymd').'-'.Str::upper(Str::random(5));
-        } while (self::where('bag_barcode', $code)->exists());
-
-        return $code;
+        return self::generateUniqueDailyCode('bag_barcode', 'DC-FLB', 5);
     }
 
     /**
@@ -148,11 +118,6 @@ class BloodDonation extends Model
         return $this->belongsTo(User::class, 'phlebotomist_id');
     }
 
-    public function scopeForFacility(Builder $query, int $facilityId): Builder
-    {
-        return $query->where('facility_id', $facilityId);
-    }
-
     public function scopeAwaitingImltd(Builder $query): Builder
     {
         return $query->where('status', BloodDonationStatus::AWAITING_IMLTD->value);
@@ -165,18 +130,8 @@ class BloodDonation extends Model
 
     public function hasImltdScreening(): bool
     {
-        if (! Schema::hasTable('imltd_screenings')) {
-            return false;
-        }
-
-        return DB::table('imltd_screenings')
-            ->where('blood_donation_id', $this->id)
-            ->exists();
-    }
-
-    public function getBloodGroupLabelAttribute(): string
-    {
-        return ($this->blood_type?->value ?? '').($this->rhesus?->value ?? '');
+        return Schema::hasTable('imltd_screenings')
+            && DB::table('imltd_screenings')->where('blood_donation_id', $this->id)->exists();
     }
 
     public function getBagTypeLabelAttribute(): string

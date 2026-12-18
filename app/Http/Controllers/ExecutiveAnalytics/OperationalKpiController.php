@@ -2,15 +2,15 @@
 
 namespace App\Http\Controllers\ExecutiveAnalytics;
 
-use App\Http\Controllers\Controller;
-use App\Models\Facility;
 use App\Services\ExecutiveAnalytics\OperationalKpiService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-class OperationalKpiController extends Controller
+class OperationalKpiController extends BaseAnalyticsController
 {
+    private const DAY_WINDOW = ['key' => 'days', 'default' => 90, 'allowed' => [30, 90, 180, 365]];
+
     public function __construct(
         private readonly OperationalKpiService $kpiService
     ) {}
@@ -20,25 +20,13 @@ class OperationalKpiController extends Controller
      */
     public function index(Request $request): View
     {
-        $user = $request->user();
-        $staffFacility = $user->facility_id ? Facility::find($user->facility_id) : null;
-
-        $scope = (string) $request->query('scope', $staffFacility ? 'facility' : 'network');
-        if (! in_array($scope, ['facility', 'network'], true) || $staffFacility === null) {
-            $scope = 'network';
-        }
-
-        $days = (int) $request->query('days', 90);
-        $days = in_array($days, [30, 90, 180, 365], true) ? $days : 90;
-
-        $facilityFilterId = $scope === 'facility' ? $staffFacility?->id : null;
-        $scorecard = $this->kpiService->buildScorecard($facilityFilterId, $days);
+        $resolved = $this->resolveViewScope($request, self::DAY_WINDOW);
 
         return view('executive-analytics.kpi', [
-            'scorecard' => $scorecard,
-            'scope' => $scope,
-            'days' => $days,
-            'staffFacility' => $staffFacility,
+            'scorecard' => $this->kpiService->buildScorecard($resolved['facilityFilterId'], $resolved['period']),
+            'scope' => $resolved['scope'],
+            'days' => $resolved['period'],
+            'staffFacility' => $resolved['staffFacility'],
         ]);
     }
 
@@ -47,21 +35,14 @@ class OperationalKpiController extends Controller
      */
     public function feed(Request $request): JsonResponse
     {
-        $user = $request->user();
-        $scope = (string) $request->query('scope', 'network');
-        $days = (int) $request->query('days', 90);
-        $days = in_array($days, [30, 90, 180, 365], true) ? $days : 90;
-
-        $facilityFilterId = ($scope === 'facility' && $user->facility_id)
-            ? (int) $user->facility_id
-            : null;
+        $resolved = $this->resolveFeedScope($request, self::DAY_WINDOW);
 
         return response()->json([
-            'scope' => $facilityFilterId !== null ? 'facility' : 'network',
-            'facility_id' => $facilityFilterId,
-            'days' => $days,
+            'scope' => $resolved['scope'],
+            'facility_id' => $resolved['facilityFilterId'],
+            'days' => $resolved['period'],
             'generated_at' => now()->toIso8601String(),
-            'data' => $this->kpiService->buildScorecard($facilityFilterId, $days),
+            'data' => $this->kpiService->buildScorecard($resolved['facilityFilterId'], $resolved['period']),
         ]);
     }
 }

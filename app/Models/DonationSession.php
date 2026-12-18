@@ -13,26 +13,16 @@ class DonationSession extends Model
     use HasFactory;
 
     protected $fillable = [
-        'donation_schedule_id',
-        'session_label',
-        'start_time',
-        'end_time',
-        'quota_total',
-        'quota_booked',
-        'operational_status',
-        'operational_note',
-        'sort_order',
+        'donation_schedule_id', 'session_label', 'start_time', 'end_time',
+        'quota_total', 'quota_booked', 'operational_status', 'operational_note', 'sort_order',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'quota_total' => 'integer',
-            'quota_booked' => 'integer',
-            'operational_status' => SessionOperationalStatus::class,
-            'sort_order' => 'integer',
-        ];
-    }
+    protected $casts = [
+        'quota_total' => 'integer',
+        'quota_booked' => 'integer',
+        'operational_status' => SessionOperationalStatus::class,
+        'sort_order' => 'integer',
+    ];
 
     public function schedule(): BelongsTo
     {
@@ -56,11 +46,9 @@ class DonationSession extends Model
 
     public function getOccupancyPercentageAttribute(): int
     {
-        if ($this->quota_total <= 0) {
-            return 0;
-        }
-
-        return (int) min(100, round(($this->quota_booked / $this->quota_total) * 100));
+        return $this->quota_total > 0
+            ? (int) min(100, round(($this->quota_booked / $this->quota_total) * 100))
+            : 0;
     }
 
     public function isBookable(): bool
@@ -69,4 +57,3 @@ class DonationSession extends Model
             && $this->remaining_quota > 0;
     }
 }
-

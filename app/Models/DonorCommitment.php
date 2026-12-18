@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BloodRequestStatus;
 use App\Enums\DonorCommitmentStatus;
+use App\Models\Concerns\GeneratesUniqueCodes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -13,65 +14,41 @@ use Illuminate\Support\Str;
 
 class DonorCommitment extends Model
 {
+    use GeneratesUniqueCodes;
     use HasFactory;
 
     protected $fillable = [
-        'pledge_code',
-        'blood_request_id',
-        'donor_id',
-        'status',
-        'bags_pledged',
-        'estimated_arrival_at',
-        'health_readiness_confirmed',
-        'pledge_notes',
-        'arrived_at',
-        'completed_at',
-        'cancelled_at',
-        'cancellation_reason',
-        'meeting_point',
-        'building_floor',
-        'companion_alias',
-        'meeting_instructions',
-        'coordination_code',
-        'meeting_point_updated_at',
-        'meeting_point_confirmed_at',
+        'pledge_code', 'blood_request_id', 'donor_id', 'status', 'bags_pledged',
+        'estimated_arrival_at', 'health_readiness_confirmed', 'pledge_notes',
+        'arrived_at', 'completed_at', 'cancelled_at', 'cancellation_reason',
+        'meeting_point', 'building_floor', 'companion_alias', 'meeting_instructions',
+        'coordination_code', 'meeting_point_updated_at', 'meeting_point_confirmed_at',
     ];
 
     protected static function booted(): void
     {
-        static::creating(function (self $commitment): void {
-            if (empty($commitment->pledge_code)) {
-                $commitment->pledge_code = self::generateUniquePledgeCode();
-            }
+        static::creating(fn (self $commitment) => $commitment->applyCreationDefaults());
+    }
 
-            if (empty($commitment->coordination_code)) {
-                $commitment->coordination_code = Str::upper(Str::random(6));
-            }
-        });
+    public function applyCreationDefaults(): void
+    {
+        $this->pledge_code = $this->pledge_code ?: self::generateUniquePledgeCode();
+        $this->coordination_code = $this->coordination_code ?: Str::upper(Str::random(6));
     }
 
     protected function casts(): array
     {
         return [
-            'status' => DonorCommitmentStatus::class,
-            'bags_pledged' => 'integer',
-            'estimated_arrival_at' => 'datetime',
-            'health_readiness_confirmed' => 'boolean',
-            'arrived_at' => 'datetime',
-            'completed_at' => 'datetime',
-            'cancelled_at' => 'datetime',
-            'meeting_point_updated_at' => 'datetime',
-            'meeting_point_confirmed_at' => 'datetime',
+            'status' => DonorCommitmentStatus::class, 'bags_pledged' => 'integer',
+            'health_readiness_confirmed' => 'boolean', 'estimated_arrival_at' => 'datetime',
+            'arrived_at' => 'datetime', 'completed_at' => 'datetime', 'cancelled_at' => 'datetime',
+            'meeting_point_updated_at' => 'datetime', 'meeting_point_confirmed_at' => 'datetime',
         ];
     }
 
     public static function generateUniquePledgeCode(): string
     {
-        do {
-            $code = 'DC-PLG-'.now()->format('ymd').'-'.Str::upper(Str::random(4));
-        } while (self::where('pledge_code', $code)->exists());
-
-        return $code;
+        return self::generateUniqueDailyCode('pledge_code', 'DC-PLG', 4);
     }
 
     public function bloodRequest(): BelongsTo
@@ -115,10 +92,7 @@ class DonorCommitment extends Model
 
     public function canBeCancelledByDonor(): bool
     {
-        return in_array($this->status, [
-            DonorCommitmentStatus::COMMITTED,
-            DonorCommitmentStatus::ARRIVED,
-        ], true);
+        return in_array($this->status, [DonorCommitmentStatus::COMMITTED, DonorCommitmentStatus::ARRIVED], true);
     }
 
     public function canCoordinateActively(): bool
@@ -128,11 +102,8 @@ class DonorCommitment extends Model
         }
 
         $requestStatus = $this->bloodRequest?->status;
-        if ($requestStatus !== null && $requestStatus !== BloodRequestStatus::ACTIVE) {
-            return false;
-        }
 
-        return true;
+        return $requestStatus === null || $requestStatus === BloodRequestStatus::ACTIVE;
     }
 
     public function getMaskedDonorAliasAttribute(): string

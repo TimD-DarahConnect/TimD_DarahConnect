@@ -10,32 +10,16 @@ class BookingScreening extends Model
 {
     use HasFactory;
 
-    protected $fillable = [
-        'donor_booking_id',
-        'donor_id',
-        'total_questions',
-        'passed_count',
-        'flagged_count',
-        'is_eligible',
-        'responses',
-        'flagged_reasons',
-        'consent_confirmed_at',
-        'evaluated_at',
+    protected $casts = [
+        'total_questions' => 'integer', 'passed_count' => 'integer', 'flagged_count' => 'integer',
+        'is_eligible' => 'boolean', 'responses' => 'array', 'flagged_reasons' => 'array',
+        'consent_confirmed_at' => 'datetime', 'evaluated_at' => 'datetime',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'total_questions' => 'integer',
-            'passed_count' => 'integer',
-            'flagged_count' => 'integer',
-            'is_eligible' => 'boolean',
-            'responses' => 'array',
-            'flagged_reasons' => 'array',
-            'consent_confirmed_at' => 'datetime',
-            'evaluated_at' => 'datetime',
-        ];
-    }
+    protected $fillable = [
+        'donor_booking_id', 'donor_id', 'total_questions', 'passed_count', 'flagged_count',
+        'is_eligible', 'responses', 'flagged_reasons', 'consent_confirmed_at', 'evaluated_at',
+    ];
 
     public function booking(): BelongsTo
     {
