@@ -10,10 +10,10 @@ use Illuminate\Support\Collection;
 
 class BestMatchRecommendationService
 {
+    /**
+     * Minimum whole-blood / red-cell recovery interval under Indonesian UDD clinical guidelines (60 days).
+     */
     public const MIN_DONATION_INTERVAL_DAYS = 60;
-
-    private const URGENCY_RANKS = ['critical' => 1, 'urgent' => 2, 'standard' => 3];
-    private const URGENCY_POINTS = ['critical' => 23, 'urgent' => 15, 'standard' => 8];
 
     public function __construct(
         private readonly TransfusionCompatibilityService $compatibilityService
@@ -22,60 +22,284 @@ class BestMatchRecommendationService
     /**
      * Evaluate whether the current viewer can receive personalized biological & geospatial Best Match recommendations.
      *
-     * @return array<string, mixed>
+     * @return array{
+     *     state: string,
+     *     is_ready: bool,
+     *     blood_group: ?string,
+     *     cooldown_active: bool,
+     *     days_since_last_donation: ?int,
+     *     days_until_eligible: int,
+     *     next_eligible_date_label: ?string,
+     *     cooldown_notice: ?string
+     * }
      */
     public function evaluateDonorReadiness(?User $user): array
     {
         if ($user === null) {
-            return $this->notReadyPayload('guest', null);
-        }
-        if (! $user->isDonor()) {
-            return $this->notReadyPayload('non_donor', $user->blood_group_label);
-        }
-        if ($user->blood_type === null || $user->rhesus === null) {
-            return $this->notReadyPayload('incomplete_profile', null);
+            return [
+                'state' => 'guest',
+                'is_ready' => false,
+                'blood_group' => null,
+                'cooldown_active' => false,
+                'days_since_last_donation' => null,
+                'days_until_eligible' => 0,
+                'next_eligible_date_label' => null,
+                'cooldown_notice' => null,
+            ];
         }
 
-        return array_merge([
+        if (! $user->isDonor()) {
+            return [
+                'state' => 'non_donor',
+                'is_ready' => false,
+                'blood_group' => $user->blood_group_label,
+                'cooldown_active' => false,
+                'days_since_last_donation' => null,
+                'days_until_eligible' => 0,
+                'next_eligible_date_label' => null,
+                'cooldown_notice' => null,
+            ];
+        }
+
+        if ($user->blood_type === null || $user->rhesus === null) {
+            return [
+                'state' => 'incomplete_profile',
+                'is_ready' => false,
+                'blood_group' => null,
+                'cooldown_active' => false,
+                'days_since_last_donation' => null,
+                'days_until_eligible' => 0,
+                'next_eligible_date_label' => null,
+                'cooldown_notice' => null,
+            ];
+        }
+
+        $cooldownActive = false;
+        $daysSinceLast = null;
+        $daysUntilEligible = 0;
+        $nextEligibleLabel = null;
+        $cooldownNotice = null;
+
+        if ($user->last_donated_at instanceof Carbon) {
+            $today = Carbon::today();
+            $lastDate = $user->last_donated_at->copy()->startOfDay();
+
+            if ($lastDate->lte($today)) {
+                $daysSinceLast = (int) $lastDate->diffInDays($today);
+                if ($daysSinceLast < self::MIN_DONATION_INTERVAL_DAYS) {
+                    $cooldownActive = true;
+                    $daysUntilEligible = self::MIN_DONATION_INTERVAL_DAYS - $daysSinceLast;
+                    $nextEligibleDate = $lastDate->copy()->addDays(self::MIN_DONATION_INTERVAL_DAYS);
+                    $nextEligibleLabel = $nextEligibleDate->translatedFormat('d M Y');
+                    $cooldownNotice = sprintf(
+                        'Catatan medis: riwayat donor terakhir Anda tercatat %d hari lalu. Jeda pemulihan standar adalah %d hari (estimasi layak kembali mulai %s).',
+                        $daysSinceLast,
+                        self::MIN_DONATION_INTERVAL_DAYS,
+                        $nextEligibleLabel
+                    );
+                }
+            }
+        }
+
+        return [
             'state' => 'ready',
             'is_ready' => true,
             'blood_group' => $user->blood_group_label,
-        ], $this->evaluateCooldown($user));
+            'cooldown_active' => $cooldownActive,
+            'days_since_last_donation' => $daysSinceLast,
+            'days_until_eligible' => $daysUntilEligible,
+            'next_eligible_date_label' => $nextEligibleLabel,
+            'cooldown_notice' => $cooldownNotice,
+        ];
     }
 
     /**
      * Compute a transparent rule-based match score (0–100) for a donor against an active BloodRequest.
      *
-     * @return array<string, mixed>
+     * Weight distribution (max 100 pts):
+     * - Biological Transfusion Compatibility (ABO/Rhesus per Blood Component): 35 pts
+     * - Clinical Urgency & Hemoglobin Severity: 35 pts
+     * - Geospatial Distance & Regional Proximity: 20 pts
+     * - Time-to-Need Deadline & Remaining Bag Deficit: 10 pts
+     *
+     * @return array{
+     *     eligible: bool,
+     *     score: int,
+     *     tier_key: string,
+     *     tier_label: string,
+     *     pill_class: string,
+     *     icon: string,
+     *     breakdown: array{compatibility: int, clinical: int, proximity: int, scarcity: int},
+     *     reasons: array<int, string>
+     * }
      */
     public function scoreRequestForDonor(User $donor, BloodRequest $bloodRequest): array
     {
-        $compatMeta = $this->resolveCompatibilityMeta($donor, $bloodRequest);
-        if (! ($compatMeta['compatible'] ?? false)) {
-            return $this->incompatibleScorePayload();
+        $compatMeta = $bloodRequest->getAttribute('compatibility_meta');
+        if (! is_array($compatMeta)) {
+            $compatMeta = $this->compatibilityService->evaluateForRequest(
+                $donor->blood_type,
+                $donor->rhesus,
+                $bloodRequest
+            );
+            $bloodRequest->setAttribute('compatibility_meta', $compatMeta);
         }
 
-        [$compatPts, $compatReason] = $this->scoreCompatibility($donor, $bloodRequest, $compatMeta);
-        [$clinicalPts, $clinicalReason] = $this->scoreClinicalUrgency($bloodRequest);
-        [$proximityPts, $proximityReason] = $this->scoreProximity($donor, $bloodRequest);
-        [$scarcityPts, $scarcityReason] = $this->scoreDeadlineAndDeficit($bloodRequest);
-
-        $totalScore = min(100, $compatPts + $clinicalPts + $proximityPts + $scarcityPts);
-        $reasons = array_values(array_filter([$compatReason, $clinicalReason, $proximityReason, $scarcityReason]));
-
-        return array_merge(
-            ['eligible' => true, 'score' => $totalScore],
-            $this->resolveTier($totalScore),
-            [
+        if (! ($compatMeta['compatible'] ?? false)) {
+            return [
+                'eligible' => false,
+                'score' => 0,
+                'tier_key' => 'incompatible',
+                'tier_label' => 'Tidak Kompatibel',
+                'pill_class' => 'dc-pill-neutral',
+                'icon' => 'bi-slash-circle',
                 'breakdown' => [
-                    'compatibility' => $compatPts,
-                    'clinical' => $clinicalPts,
-                    'proximity' => $proximityPts,
-                    'scarcity' => $scarcityPts,
+                    'compatibility' => 0,
+                    'clinical' => 0,
+                    'proximity' => 0,
+                    'scarcity' => 0,
                 ],
-                'reasons' => array_slice($reasons, 0, 4),
-            ]
-        );
+                'reasons' => [],
+            ];
+        }
+
+        $reasons = [];
+
+        // 1. Biological Compatibility Score (max 35)
+        $isExactMatch = (bool) ($compatMeta['exact_match'] ?? false);
+        $compatibilityPoints = $isExactMatch ? 35 : 26;
+        $donorGroup = $donor->blood_group_label ?? '';
+        $recipientGroup = $bloodRequest->blood_group_label;
+        $componentCode = $bloodRequest->component_type->value;
+
+        if ($isExactMatch) {
+            $reasons[] = "Golongan Identik {$donorGroup} ({$componentCode})";
+        } else {
+            $reasons[] = "Kompatibel {$componentCode} ({$donorGroup} → {$recipientGroup})";
+        }
+
+        // 2. Clinical Urgency & Anemia Severity Score (max 35)
+        $urgencyPoints = match ($bloodRequest->urgency_level) {
+            UrgencyLevel::CRITICAL => 23,
+            UrgencyLevel::URGENT => 15,
+            UrgencyLevel::STANDARD => 8,
+        };
+
+        $hb = $bloodRequest->hemoglobin_level;
+        if ($hb !== null) {
+            $hbPoints = match (true) {
+                $hb < 7.0 => 12,
+                $hb < 8.5 => 8,
+                $hb < 10.0 => 5,
+                default => 3,
+            };
+        } else {
+            $hbPoints = 6;
+        }
+        $clinicalPoints = min(35, $urgencyPoints + $hbPoints);
+
+        if ($bloodRequest->urgency_level === UrgencyLevel::CRITICAL && $hb !== null && $hb < 7.0) {
+            $reasons[] = 'Darurat Kritis · Hb '.number_format($hb, 1).' g/dL';
+        } elseif ($bloodRequest->urgency_level === UrgencyLevel::CRITICAL) {
+            $reasons[] = 'Kasus Darurat Kritis';
+        } elseif ($hb !== null && $hb < 8.0) {
+            $reasons[] = 'Anemia Berat (Hb '.number_format($hb, 1).' g/dL)';
+        } else {
+            $reasons[] = 'Prioritas '.$bloodRequest->urgency_level->label();
+        }
+
+        // 3. Geospatial Distance & Same-Region Score (max 20)
+        /** @var float|null $distanceKm */
+        $distanceKm = $bloodRequest->getAttribute('distance_km');
+        $distancePoints = match (true) {
+            $distanceKm === null => 2,
+            $distanceKm <= 3.0 => 17,
+            $distanceKm <= 7.0 => 14,
+            $distanceKm <= 15.0 => 11,
+            $distanceKm <= 25.0 => 7,
+            $distanceKm <= 45.0 => 4,
+            default => 2,
+        };
+
+        $sameRegion = $donor->region_id !== null
+            && $bloodRequest->facility?->region_id !== null
+            && (int) $donor->region_id === (int) $bloodRequest->facility->region_id;
+
+        $proximityPoints = min(20, $distancePoints + ($sameRegion ? 3 : 0));
+
+        $distanceLabel = (string) ($bloodRequest->getAttribute('distance_label') ?? '');
+        if ($distanceKm !== null && $distanceKm <= 7.0) {
+            $reasons[] = "Faskes Dekat ({$distanceLabel})";
+        } elseif ($sameRegion && $bloodRequest->facility?->region?->name) {
+            $reasons[] = 'Satu Wilayah ('.$bloodRequest->facility->region->name.')';
+        } elseif ($distanceKm !== null && $distanceLabel !== '') {
+            $reasons[] = "Jarak {$distanceLabel}";
+        }
+
+        // 4. Time-to-Need Deadline & Bag Deficit Score (max 10)
+        $deadlinePoints = 1;
+        $urgentDeadlineReason = null;
+        if ($bloodRequest->needed_at !== null) {
+            $hoursUntilNeeded = Carbon::now()->diffInHours($bloodRequest->needed_at, false);
+            if ($hoursUntilNeeded <= 6) {
+                $deadlinePoints = 6;
+                $urgentDeadlineReason = 'Tenggat Sangat Mendesak (≤ 6 Jam)';
+            } elseif ($hoursUntilNeeded <= 18) {
+                $deadlinePoints = 4;
+                $urgentDeadlineReason = 'Dibutuhkan ≤ 18 Jam';
+            } elseif ($hoursUntilNeeded <= 36) {
+                $deadlinePoints = 3;
+            }
+        }
+
+        $remainingBags = $bloodRequest->remaining_bags;
+        $deficitPoints = match (true) {
+            $remainingBags >= 3 => 4,
+            $remainingBags === 2 => 3,
+            default => 2,
+        };
+        $scarcityPoints = min(10, $deadlinePoints + $deficitPoints);
+
+        if ($urgentDeadlineReason !== null) {
+            $reasons[] = $urgentDeadlineReason;
+        } elseif ($remainingBags >= 3) {
+            $reasons[] = "Defisit {$remainingBags} Kantong";
+        }
+
+        $totalScore = min(100, $compatibilityPoints + $clinicalPoints + $proximityPoints + $scarcityPoints);
+
+        if ($totalScore >= 85) {
+            $tierKey = 'top_priority';
+            $tierLabel = 'Prioritas Utama';
+            $pillClass = 'dc-pill-critical';
+            $icon = 'bi-lightning-charge-fill';
+        } elseif ($totalScore >= 70) {
+            $tierKey = 'strong_match';
+            $tierLabel = 'Sangat Direkomendasikan';
+            $pillClass = 'dc-pill-success';
+            $icon = 'bi-stars';
+        } else {
+            $tierKey = 'compatible_match';
+            $tierLabel = 'Rekomendasi Kompatibel';
+            $pillClass = 'dc-pill-neutral';
+            $icon = 'bi-check2-circle';
+        }
+
+        return [
+            'eligible' => true,
+            'score' => $totalScore,
+            'tier_key' => $tierKey,
+            'tier_label' => $tierLabel,
+            'pill_class' => $pillClass,
+            'icon' => $icon,
+            'breakdown' => [
+                'compatibility' => $compatibilityPoints,
+                'clinical' => $clinicalPoints,
+                'proximity' => $proximityPoints,
+                'scarcity' => $scarcityPoints,
+            ],
+            'reasons' => array_slice($reasons, 0, 4),
+        ];
     }
 
     /**
@@ -86,250 +310,54 @@ class BestMatchRecommendationService
      */
     public function rankForDonor(User $donor, Collection $enrichedRequests): Collection
     {
-        return $enrichedRequests
+        $matched = $enrichedRequests
             ->map(function (BloodRequest $bloodRequest) use ($donor): BloodRequest {
-                $bloodRequest->setAttribute('best_match_meta', $this->scoreRequestForDonor($donor, $bloodRequest));
+                $meta = $this->scoreRequestForDonor($donor, $bloodRequest);
+                $bloodRequest->setAttribute('best_match_meta', $meta);
 
                 return $bloodRequest;
             })
-            ->filter(fn (BloodRequest $req): bool => (bool) ($req->getAttribute('best_match_meta')['eligible'] ?? false))
-            ->sort(fn (BloodRequest $a, BloodRequest $b): int => $this->compareRankedRequests($a, $b))
-            ->values();
+            ->filter(fn (BloodRequest $bloodRequest): bool => (bool) ($bloodRequest->getAttribute('best_match_meta')['eligible'] ?? false));
+
+        return $matched->sort(function (BloodRequest $a, BloodRequest $b): int {
+            $scoreA = (int) ($a->getAttribute('best_match_meta')['score'] ?? 0);
+            $scoreB = (int) ($b->getAttribute('best_match_meta')['score'] ?? 0);
+
+            if ($scoreA !== $scoreB) {
+                return $scoreB <=> $scoreA;
+            }
+
+            $urgencyA = $this->urgencyRank($a->urgency_level);
+            $urgencyB = $this->urgencyRank($b->urgency_level);
+            if ($urgencyA !== $urgencyB) {
+                return $urgencyA <=> $urgencyB;
+            }
+
+            $hbA = $a->hemoglobin_level ?? 99.0;
+            $hbB = $b->hemoglobin_level ?? 99.0;
+            if ($hbA !== $hbB) {
+                return $hbA <=> $hbB;
+            }
+
+            $distA = $a->getAttribute('distance_km') ?? 99999.0;
+            $distB = $b->getAttribute('distance_km') ?? 99999.0;
+            if ($distA !== $distB) {
+                return $distA <=> $distB;
+            }
+
+            $deadlineA = $a->needed_at?->getTimestamp() ?? PHP_INT_MAX;
+            $deadlineB = $b->needed_at?->getTimestamp() ?? PHP_INT_MAX;
+
+            return $deadlineA <=> $deadlineB;
+        })->values();
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function notReadyPayload(string $state, ?string $bloodGroup): array
+    private function urgencyRank(UrgencyLevel $urgency): int
     {
-        return [
-            'state' => $state,
-            'is_ready' => false,
-            'blood_group' => $bloodGroup,
-            'cooldown_active' => false,
-            'days_since_last_donation' => null,
-            'days_until_eligible' => 0,
-            'next_eligible_date_label' => null,
-            'cooldown_notice' => null,
-        ];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function evaluateCooldown(User $user): array
-    {
-        $base = [
-            'cooldown_active' => false,
-            'days_since_last_donation' => null,
-            'days_until_eligible' => 0,
-            'next_eligible_date_label' => null,
-            'cooldown_notice' => null,
-        ];
-
-        if (! $user->last_donated_at instanceof Carbon) {
-            return $base;
-        }
-
-        $today = Carbon::today();
-        $lastDate = $user->last_donated_at->copy()->startOfDay();
-        if ($lastDate->gt($today)) {
-            return $base;
-        }
-
-        $daysSince = (int) $lastDate->diffInDays($today);
-        $base['days_since_last_donation'] = $daysSince;
-
-        if ($daysSince < self::MIN_DONATION_INTERVAL_DAYS) {
-            $nextLabel = $lastDate->copy()->addDays(self::MIN_DONATION_INTERVAL_DAYS)->translatedFormat('d M Y');
-            $base['cooldown_active'] = true;
-            $base['days_until_eligible'] = self::MIN_DONATION_INTERVAL_DAYS - $daysSince;
-            $base['next_eligible_date_label'] = $nextLabel;
-            $base['cooldown_notice'] = sprintf(
-                'Catatan medis: riwayat donor terakhir Anda tercatat %d hari lalu. Jeda pemulihan standar adalah %d hari (estimasi layak kembali mulai %s).',
-                $daysSince,
-                self::MIN_DONATION_INTERVAL_DAYS,
-                $nextLabel
-            );
-        }
-
-        return $base;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function resolveCompatibilityMeta(User $donor, BloodRequest $bloodRequest): array
-    {
-        $compatMeta = $bloodRequest->getAttribute('compatibility_meta');
-        if (is_array($compatMeta)) {
-            return $compatMeta;
-        }
-
-        $compatMeta = $this->compatibilityService->evaluateForRequest($donor->blood_type, $donor->rhesus, $bloodRequest);
-        $bloodRequest->setAttribute('compatibility_meta', $compatMeta);
-
-        return $compatMeta;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function incompatibleScorePayload(): array
-    {
-        return [
-            'eligible' => false,
-            'score' => 0,
-            'tier_key' => 'incompatible',
-            'tier_label' => 'Tidak Kompatibel',
-            'pill_class' => 'dc-pill-neutral',
-            'icon' => 'bi-slash-circle',
-            'breakdown' => ['compatibility' => 0, 'clinical' => 0, 'proximity' => 0, 'scarcity' => 0],
-            'reasons' => [],
-        ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $compatMeta
-     * @return array{0: int, 1: string}
-     */
-    private function scoreCompatibility(User $donor, BloodRequest $bloodRequest, array $compatMeta): array
-    {
-        $isExact = (bool) ($compatMeta['exact_match'] ?? false);
-        $donorGroup = (string) ($donor->blood_group_label ?? '');
-        $compCode = $bloodRequest->component_type->value;
-
-        return [
-            $isExact ? 35 : 26,
-            $isExact
-                ? "Golongan Identik {$donorGroup} ({$compCode})"
-                : "Kompatibel {$compCode} ({$donorGroup} → {$bloodRequest->blood_group_label})",
-        ];
-    }
-
-    /**
-     * @return array{0: int, 1: string}
-     */
-    private function scoreClinicalUrgency(BloodRequest $bloodRequest): array
-    {
-        $urgencyPts = self::URGENCY_POINTS[$bloodRequest->urgency_level->value] ?? 8;
-        $hb = $bloodRequest->hemoglobin_level;
-        $hbPts = $this->hemoglobinSeverityPoints($hb);
-
-        $reason = match (true) {
-            $bloodRequest->urgency_level === UrgencyLevel::CRITICAL && $hb !== null && $hb < 7.0 => 'Darurat Kritis · Hb '.number_format($hb, 1).' g/dL',
-            $bloodRequest->urgency_level === UrgencyLevel::CRITICAL => 'Kasus Darurat Kritis',
-            $hb !== null && $hb < 8.0 => 'Anemia Berat (Hb '.number_format($hb, 1).' g/dL)',
-            default => 'Prioritas '.$bloodRequest->urgency_level->label(),
+        return match ($urgency) {
+            UrgencyLevel::CRITICAL => 1,
+            UrgencyLevel::URGENT => 2,
+            UrgencyLevel::STANDARD => 3,
         };
-
-        return [min(35, $urgencyPts + $hbPts), $reason];
-    }
-
-    private function hemoglobinSeverityPoints(?float $hb): int
-    {
-        if ($hb === null) {
-            return 6;
-        }
-        if ($hb < 7.0) {
-            return 12;
-        }
-        if ($hb < 8.5) {
-            return 8;
-        }
-
-        return $hb < 10.0 ? 5 : 3;
-    }
-
-    /**
-     * @return array{0: int, 1: string|null}
-     */
-    private function scoreProximity(User $donor, BloodRequest $bloodRequest): array
-    {
-        /** @var float|null $distanceKm */
-        $distanceKm = $bloodRequest->getAttribute('distance_km');
-        $distPts = $this->distancePoints($distanceKm);
-        $sameRegion = isset($donor->region_id, $bloodRequest->facility->region_id)
-            && (int) $donor->region_id === (int) $bloodRequest->facility->region_id;
-
-        $label = (string) ($bloodRequest->getAttribute('distance_label') ?? '');
-        $reason = null;
-        if ($distanceKm !== null && $distanceKm <= 7.0) {
-            $reason = "Faskes Dekat ({$label})";
-        } elseif ($sameRegion && $bloodRequest->facility?->region?->name) {
-            $reason = 'Satu Wilayah ('.$bloodRequest->facility->region->name.')';
-        } elseif ($distanceKm !== null && $label !== '') {
-            $reason = "Jarak {$label}";
-        }
-
-        return [min(20, $distPts + ($sameRegion ? 3 : 0)), $reason];
-    }
-
-    private function distancePoints(?float $distanceKm): int
-    {
-        if ($distanceKm === null) {
-            return 2;
-        }
-        foreach ([[3.0, 17], [7.0, 14], [15.0, 11], [25.0, 7], [45.0, 4]] as [$limit, $pts]) {
-            if ($distanceKm <= $limit) {
-                return $pts;
-            }
-        }
-
-        return 2;
-    }
-
-    /**
-     * @return array{0: int, 1: string|null}
-     */
-    private function scoreDeadlineAndDeficit(BloodRequest $bloodRequest): array
-    {
-        $deadlinePts = 1;
-        $reason = null;
-
-        if ($bloodRequest->needed_at !== null) {
-            $hours = Carbon::now()->diffInHours($bloodRequest->needed_at, false);
-            if ($hours <= 6) {
-                $deadlinePts = 6;
-                $reason = 'Tenggat Sangat Mendesak (≤ 6 Jam)';
-            } elseif ($hours <= 18) {
-                $deadlinePts = 4;
-                $reason = 'Dibutuhkan ≤ 18 Jam';
-            } elseif ($hours <= 36) {
-                $deadlinePts = 3;
-            }
-        }
-
-        $remaining = $bloodRequest->remaining_bags;
-        $deficitPts = $remaining >= 3 ? 4 : ($remaining === 2 ? 3 : 2);
-        if ($reason === null && $remaining >= 3) {
-            $reason = "Defisit {$remaining} Kantong";
-        }
-
-        return [min(10, $deadlinePts + $deficitPts), $reason];
-    }
-
-    /**
-     * @return array{tier_key: string, tier_label: string, pill_class: string, icon: string}
-     */
-    private function resolveTier(int $totalScore): array
-    {
-        if ($totalScore >= 85) {
-            return ['tier_key' => 'top_priority', 'tier_label' => 'Prioritas Utama', 'pill_class' => 'dc-pill-critical', 'icon' => 'bi-lightning-charge-fill'];
-        }
-        if ($totalScore >= 70) {
-            return ['tier_key' => 'strong_match', 'tier_label' => 'Sangat Direkomendasikan', 'pill_class' => 'dc-pill-success', 'icon' => 'bi-stars'];
-        }
-
-        return ['tier_key' => 'compatible_match', 'tier_label' => 'Rekomendasi Kompatibel', 'pill_class' => 'dc-pill-neutral', 'icon' => 'bi-check2-circle'];
-    }
-
-    private function compareRankedRequests(BloodRequest $a, BloodRequest $b): int
-    {
-        return ((int) ($b->getAttribute('best_match_meta')['score'] ?? 0) <=> (int) ($a->getAttribute('best_match_meta')['score'] ?? 0))
-            ?: ((self::URGENCY_RANKS[$a->urgency_level->value] ?? 3) <=> (self::URGENCY_RANKS[$b->urgency_level->value] ?? 3))
-            ?: (($a->hemoglobin_level ?? 99.0) <=> ($b->hemoglobin_level ?? 99.0))
-            ?: (($a->getAttribute('distance_km') ?? 99999.0) <=> ($b->getAttribute('distance_km') ?? 99999.0))
-            ?: (($a->needed_at?->getTimestamp() ?? PHP_INT_MAX) <=> ($b->needed_at?->getTimestamp() ?? PHP_INT_MAX));
     }
 }

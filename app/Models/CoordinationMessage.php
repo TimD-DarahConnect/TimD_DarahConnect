@@ -10,21 +10,24 @@ class CoordinationMessage extends Model
 {
     use HasFactory;
 
-    public const TYPE_LABELS = [
-        'meeting_point_update' => 'Pembaruan Titik Temu',
-        'arrival_check' => 'Konfirmasi Titik / Loket',
-        'status_update' => 'Status Perjalanan & Faskes',
-    ];
-
     protected $fillable = [
-        'donor_commitment_id', 'sender_id', 'sender_role', 'message_type',
-        'preset_key', 'body', 'contained_masked_contact', 'read_at',
+        'donor_commitment_id',
+        'sender_id',
+        'sender_role',
+        'message_type',
+        'preset_key',
+        'body',
+        'contained_masked_contact',
+        'read_at',
     ];
 
-    protected $casts = [
-        'contained_masked_contact' => 'boolean',
-        'read_at' => 'datetime',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'contained_masked_contact' => 'boolean',
+            'read_at' => 'datetime',
+        ];
+    }
 
     public function donorCommitment(): BelongsTo
     {
@@ -38,6 +41,11 @@ class CoordinationMessage extends Model
 
     public function messageTypeLabel(): string
     {
-        return self::TYPE_LABELS[$this->message_type] ?? 'Pesan Koordinasi';
+        return match ($this->message_type) {
+            'meeting_point_update' => 'Pembaruan Titik Temu',
+            'arrival_check' => 'Konfirmasi Titik / Loket',
+            'status_update' => 'Status Perjalanan & Faskes',
+            default => 'Pesan Koordinasi',
+        };
     }
 }

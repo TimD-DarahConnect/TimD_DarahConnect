@@ -34,4 +34,3 @@ CLAUDE.md
 /database/*.sqlite
 /database/*.sqlite-journal
 /.fleet
-.code-smell-explorer

@@ -2,15 +2,15 @@
 
 namespace App\Http\Controllers\ExecutiveAnalytics;
 
+use App\Http\Controllers\Controller;
+use App\Models\Facility;
 use App\Services\ExecutiveAnalytics\SupplyDemandAnalyticsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-class ExecutiveAnalyticsController extends BaseAnalyticsController
+class ExecutiveAnalyticsController extends Controller
 {
-    private const MONTH_WINDOW = ['key' => 'months', 'default' => 6, 'allowed' => [6, 12]];
-
     public function __construct(
         private readonly SupplyDemandAnalyticsService $analyticsService
     ) {}
@@ -20,13 +20,25 @@ class ExecutiveAnalyticsController extends BaseAnalyticsController
      */
     public function index(Request $request): View
     {
-        $resolved = $this->resolveViewScope($request, self::MONTH_WINDOW);
+        $user = $request->user();
+        $staffFacility = $user->facility_id ? Facility::find($user->facility_id) : null;
+
+        $scope = (string) $request->query('scope', $staffFacility ? 'facility' : 'network');
+        if (! in_array($scope, ['facility', 'network'], true) || $staffFacility === null) {
+            $scope = 'network';
+        }
+
+        $months = (int) $request->query('months', 6);
+        $months = in_array($months, [6, 12], true) ? $months : 6;
+
+        $facilityFilterId = $scope === 'facility' ? $staffFacility?->id : null;
+        $analytics = $this->analyticsService->buildExecutiveOverview($facilityFilterId, $months);
 
         return view('executive-analytics.index', [
-            'analytics' => $this->analyticsService->buildExecutiveOverview($resolved['facilityFilterId'], $resolved['period']),
-            'scope' => $resolved['scope'],
-            'months' => $resolved['period'],
-            'staffFacility' => $resolved['staffFacility'],
+            'analytics' => $analytics,
+            'scope' => $scope,
+            'months' => $months,
+            'staffFacility' => $staffFacility,
         ]);
     }
 
@@ -35,13 +47,19 @@ class ExecutiveAnalyticsController extends BaseAnalyticsController
      */
     public function feed(Request $request): JsonResponse
     {
-        $resolved = $this->resolveFeedScope($request, self::MONTH_WINDOW);
+        $user = $request->user();
+        $scope = (string) $request->query('scope', 'network');
+        $months = (int) $request->query('months', 6);
+
+        $facilityFilterId = ($scope === 'facility' && $user->facility_id)
+            ? (int) $user->facility_id
+            : null;
 
         return response()->json([
-            'scope' => $resolved['scope'],
-            'facility_id' => $resolved['facilityFilterId'],
+            'scope' => $facilityFilterId !== null ? 'facility' : 'network',
+            'facility_id' => $facilityFilterId,
             'generated_at' => now()->toIso8601String(),
-            'data' => $this->analyticsService->buildExecutiveOverview($resolved['facilityFilterId'], $resolved['period']),
+            'data' => $this->analyticsService->buildExecutiveOverview($facilityFilterId, $months),
         ]);
     }
 }
