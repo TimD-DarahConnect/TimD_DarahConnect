@@ -29,10 +29,16 @@
                 </p>
             </div>
 
-            <a href="{{ route('dashboard') }}" class="btn btn-dc-secondary">
-                <i class="bi bi-grid-1x2"></i>
-                Ruang Kerja UDD
-            </a>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{{ route('verifications.index', ['queue' => 'reviewed']) }}" class="btn {{ $queueTab === 'reviewed' ? 'btn-dc-primary' : 'btn-dc-secondary' }}">
+                    <i class="bi bi-journal-medical"></i>
+                    Riwayat Verifikasi
+                </a>
+                <a href="{{ route('dashboard') }}" class="btn btn-dc-secondary">
+                    <i class="bi bi-grid-1x2"></i>
+                    Ruang Kerja UDD
+                </a>
+            </div>
         </div>
 
         <!-- Clinical Triage KPI Cards -->
@@ -233,8 +239,16 @@
                                             </span>
                                         @endif
                                     </div>
-                                    @if (in_array($item->status->value, ['need_revision', 'rejected'], true) && $item->verification_notes)
-                                        <div class="dc-caption {{ $item->status->value === 'rejected' ? 'text-danger' : 'text-warning-emphasis' }} mt-2">
+                                    @if ($item->verified_at)
+                                        <div class="dc-caption text-secondary mt-2 dc-tabular">
+                                            <i class="bi bi-clock-history me-1"></i>Diverifikasi: <strong>{{ $item->verified_at->translatedFormat('d M Y, H:i') }} WIB</strong>
+                                            @if ($item->verifier)
+                                                &middot; Oleh <strong>{{ $item->verifier->name }}</strong>
+                                            @endif
+                                        </div>
+                                    @endif
+                                    @if ($item->verification_notes)
+                                        <div class="dc-caption {{ $item->status->value === 'rejected' ? 'text-danger' : ($item->status->value === 'need_revision' ? 'text-warning-emphasis' : 'text-secondary') }} mt-1">
                                             <i class="bi bi-chat-left-quote me-1"></i>Catatan UDD: "{{ \Illuminate\Support\Str::limit($item->verification_notes, 90) }}"
                                         </div>
                                     @endif
