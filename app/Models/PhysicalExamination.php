@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -16,7 +16,9 @@ class PhysicalExamination extends Model
     use HasFactory;
 
     public const CHANNEL_BOOKING_QR = 'booking_qr';
+
     public const CHANNEL_EMERGENCY_PLEDGE = 'emergency_pledge';
+
     public const CHANNEL_WALK_IN = 'walk_in';
 
     protected $fillable = [
@@ -107,6 +109,11 @@ class PhysicalExamination extends Model
         return $this->belongsTo(DonorCommitment::class, 'donor_commitment_id');
     }
 
+    public function bloodDonation(): HasOne
+    {
+        return $this->hasOne(BloodDonation::class);
+    }
+
     public function scopeForFacility(Builder $query, int $facilityId): Builder
     {
         return $query->where('facility_id', $facilityId);
@@ -132,13 +139,8 @@ class PhysicalExamination extends Model
 
     public function hasPhlebotomyRecord(): bool
     {
-        if (! Schema::hasTable('blood_donations')) {
-            return false;
-        }
-
-        return DB::table('blood_donations')
-            ->where('physical_examination_id', $this->id)
-            ->exists();
+        return Schema::hasTable('blood_donations')
+            && $this->bloodDonation()->exists();
     }
 
     public function getBloodPressureLabelAttribute(): string

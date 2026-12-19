@@ -187,42 +187,15 @@ class MinimumStockAlertService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($staff->isUddStaff() && $staff->facility_id && $donation->facility_id !== $staff->facility_id) {
-                abort(403, 'Anda hanya dapat menyerap kantong lolos IMLTD milik fasilitas UDD Anda.');
-            }
-
-            if ($donation->status !== BloodDonationStatus::IMLTD_CLEARED) {
-                throw ValidationException::withMessages([
-                    'blood_donation_id' => "Kantong {$donation->bag_barcode} berstatus {$donation->status->label()} dan tidak memenuhi syarat serap inventori (wajib Lolos Uji IMLTD).",
-                ]);
-            }
-
-            if (BloodUnit::where('blood_donation_id', $donation->id)->orWhere('bag_barcode', $donation->bag_barcode)->exists()) {
-                throw ValidationException::withMessages([
-                    'blood_donation_id' => "Kantong {$donation->bag_barcode} sudah tercatat di dalam inventori kulkas.",
-                ]);
-            }
+            $tempC = (float) $payload['storage_temperature_c'];
+            $this->assertIntakeEligibility($donation, $staff, $tempC);
 
             /** @var BloodComponent $component */
             $component = $donation->component_type;
-            $tempC = (float) $payload['storage_temperature_c'];
-            if (! $component->isTemperatureWithinRange($tempC)) {
-                throw ValidationException::withMessages([
-                    'storage_temperature_c' => sprintf(
-                        'Suhu kulkas %.1f °C tidak sesuai standar rantai dingin %s (%s).',
-                        $tempC,
-                        $component->label(),
-                        $component->storageTempLabel()
-                    ),
-                ]);
-            }
-
-            $labRef = Schema::hasTable('imltd_screenings') && class_exists(ImltdScreening::class)
-                ? (string) (ImltdScreening::where('blood_donation_id', $donation->id)->value('lab_ref_code') ?? 'IMLTD-VERIFIED')
-                : 'IMLTD-VERIFIED';
-
+            $labRef = $this->resolveImltdLabRef($donation->id);
             $collectionDate = $donation->collected_at->copy()->startOfDay();
             $expiresAt = $collectionDate->copy()->addDays($component->shelfLifeDays());
+            $notes = trim((string) ($payload['notes'] ?? ''));
 
             $unit = BloodUnit::create([
                 'bag_barcode' => $donation->bag_barcode,
@@ -239,8 +212,8 @@ class MinimumStockAlertService
                 'storage_temperature_c' => $tempC,
                 'imltd_lab_ref' => $labRef,
                 'status' => BloodUnitStatus::AVAILABLE,
-                'notes' => isset($payload['notes']) && trim((string) $payload['notes']) !== ''
-                    ? trim((string) $payload['notes'])
+                'notes' => $notes !== ''
+                    ? $notes
                     : "Diserap otomatis dari Lab IMLTD ({$labRef}) — Donasi {$donation->donation_code}.",
                 'stored_at' => now(),
             ]);
@@ -249,24 +222,77 @@ class MinimumStockAlertService
                 'status' => BloodDonationStatus::STORED_IN_INVENTORY,
             ]);
 
-            if (Schema::hasTable('inventory_mutations') && class_exists(InventoryMutation::class)) {
-                InventoryMutation::create([
-                    'blood_unit_id' => $unit->id,
-                    'facility_id' => $unit->facility_id,
-                    'performed_by' => $staff->id,
-                    'mutation_type' => InventoryMutationType::STOCK_INTAKE,
-                    'previous_status' => BloodUnitStatus::AVAILABLE,
-                    'new_status' => BloodUnitStatus::AVAILABLE,
-                    'reference_code' => $labRef,
-                    'recipient_name' => $unit->storage_unit_code,
-                    'handover_temperature_c' => $tempC,
-                    'reason_notes' => "Penyerapan kantong lolos Lab IMLTD ({$donation->donation_code}) ke {$unit->storage_unit_code}.",
-                    'mutated_at' => now(),
-                ]);
-            }
+            $this->recordIntakeMutation($unit, $donation, $staff, $labRef, $tempC);
 
             return $unit;
         });
+    }
+
+    private function assertIntakeEligibility(BloodDonation $donation, User $staff, float $tempC): void
+    {
+        if ($staff->isUddStaff() && $staff->facility_id && $donation->facility_id !== $staff->facility_id) {
+            abort(403, 'Anda hanya dapat menyerap kantong lolos IMLTD milik fasilitas UDD Anda.');
+        }
+
+        if ($donation->status !== BloodDonationStatus::IMLTD_CLEARED) {
+            throw ValidationException::withMessages([
+                'blood_donation_id' => "Kantong {$donation->bag_barcode} berstatus {$donation->status->label()} dan tidak memenuhi syarat serap inventori (wajib Lolos Uji IMLTD).",
+            ]);
+        }
+
+        if (BloodUnit::where('blood_donation_id', $donation->id)->orWhere('bag_barcode', $donation->bag_barcode)->exists()) {
+            throw ValidationException::withMessages([
+                'blood_donation_id' => "Kantong {$donation->bag_barcode} sudah tercatat di dalam inventori kulkas.",
+            ]);
+        }
+
+        /** @var BloodComponent $component */
+        $component = $donation->component_type;
+        if (! $component->isTemperatureWithinRange($tempC)) {
+            throw ValidationException::withMessages([
+                'storage_temperature_c' => sprintf(
+                    'Suhu kulkas %.1f °C tidak sesuai standar rantai dingin %s (%s).',
+                    $tempC,
+                    $component->label(),
+                    $component->storageTempLabel()
+                ),
+            ]);
+        }
+    }
+
+    private function resolveImltdLabRef(int $donationId): string
+    {
+        if (! Schema::hasTable('imltd_screenings') || ! class_exists(ImltdScreening::class)) {
+            return 'IMLTD-VERIFIED';
+        }
+
+        return (string) (ImltdScreening::where('blood_donation_id', $donationId)->value('lab_ref_code') ?? 'IMLTD-VERIFIED');
+    }
+
+    private function recordIntakeMutation(
+        BloodUnit $unit,
+        BloodDonation $donation,
+        User $staff,
+        string $labRef,
+        float $tempC
+    ): void {
+        if (! Schema::hasTable('inventory_mutations') || ! class_exists(InventoryMutation::class)) {
+            return;
+        }
+
+        InventoryMutation::create([
+            'blood_unit_id' => $unit->id,
+            'facility_id' => $unit->facility_id,
+            'performed_by' => $staff->id,
+            'mutation_type' => InventoryMutationType::STOCK_INTAKE,
+            'previous_status' => BloodUnitStatus::AVAILABLE,
+            'new_status' => BloodUnitStatus::AVAILABLE,
+            'reference_code' => $labRef,
+            'recipient_name' => $unit->storage_unit_code,
+            'handover_temperature_c' => $tempC,
+            'reason_notes' => "Penyerapan kantong lolos Lab IMLTD ({$donation->donation_code}) ke {$unit->storage_unit_code}.",
+            'mutated_at' => now(),
+        ]);
     }
 
     /**
