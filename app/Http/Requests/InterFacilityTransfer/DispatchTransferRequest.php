@@ -2,18 +2,25 @@
 
 namespace App\Http\Requests\InterFacilityTransfer;
 
-use App\Http\Requests\InstitutionalFormRequest;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 
-class DispatchTransferRequest extends InstitutionalFormRequest
+class DispatchTransferRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->authorizeUddOrAdmin();
+        $user = $this->user();
+
+        return $user !== null && ($user->isUddStaff() || $user->isAdmin());
     }
 
     protected function prepareForValidation(): void
     {
-        $this->normalizeUpperInput('coolbox_seal_number');
+        if ($this->filled('coolbox_seal_number')) {
+            $this->merge([
+                'coolbox_seal_number' => Str::upper(trim((string) $this->input('coolbox_seal_number'))),
+            ]);
+        }
     }
 
     /**
@@ -23,11 +30,11 @@ class DispatchTransferRequest extends InstitutionalFormRequest
     {
         return [
             'coolbox_seal_number' => ['required', 'string', 'min:4', 'max:64', 'regex:/^[A-Z0-9\-_\/]+$/'],
-            'courier_name' => 'required|string|min:3|max:120',
-            'departure_temperature_c' => $this->coldChainTemperatureRule(true),
-            'authorization_notes' => 'nullable|string|max:1000',
-            'approved_quantities' => 'required|array|min:1',
-            'approved_quantities.*' => 'required|integer|min:0|max:50',
+            'courier_name' => ['required', 'string', 'min:3', 'max:120'],
+            'departure_temperature_c' => ['required', 'numeric', 'between:-40,40'],
+            'authorization_notes' => ['nullable', 'string', 'max:1000'],
+            'approved_quantities' => ['required', 'array', 'min:1'],
+            'approved_quantities.*' => ['required', 'integer', 'min:0', 'max:50'],
         ];
     }
 
@@ -36,15 +43,13 @@ class DispatchTransferRequest extends InstitutionalFormRequest
      */
     public function messages(): array
     {
-        $pairs = [
-            ['coolbox_seal_number.required', 'Nomor segel fisik coolbox pengiriman wajib dicatat.'],
-            ['coolbox_seal_number.regex', 'Nomor segel coolbox hanya boleh berisi huruf kapital, angka, tanda hubung (-), garis bawah (_), atau garis miring (/).'],
-            ['courier_name.required', 'Nama petugas pengantar atau kurir ekspedisi medis wajib diisi.'],
-            ['departure_temperature_c.required', 'Suhu keberangkatan coolbox (°C) wajib dicatat untuk menjamin rantai dingin.'],
-            ['departure_temperature_c.between', 'Suhu keberangkatan harus berada dalam rentang -40 °C hingga 40 °C.'],
-            ['approved_quantities.required', 'Jumlah kantong yang diotorisasi untuk setiap komponen wajib diisi.'],
+        return [
+            'coolbox_seal_number.required' => 'Nomor segel fisik coolbox pengiriman wajib dicatat.',
+            'coolbox_seal_number.regex' => 'Nomor segel coolbox hanya boleh berisi huruf kapital, angka, tanda hubung (-), garis bawah (_), atau garis miring (/).',
+            'courier_name.required' => 'Nama petugas pengantar atau kurir ekspedisi medis wajib diisi.',
+            'departure_temperature_c.required' => 'Suhu keberangkatan coolbox (°C) wajib dicatat untuk menjamin rantai dingin.',
+            'departure_temperature_c.between' => 'Suhu keberangkatan harus berada dalam rentang -40 °C hingga 40 °C.',
+            'approved_quantities.required' => 'Jumlah kantong yang diotorisasi untuk setiap komponen wajib diisi.',
         ];
-
-        return array_column($pairs, 1, 0);
     }
 }

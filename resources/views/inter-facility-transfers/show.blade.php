@@ -56,6 +56,25 @@
             </div>
         </div>
 
+        @if ($transfer->status === \App\Enums\TransferRequestStatus::RECEIVED)
+            <div class="dc-card p-4 mb-4 {{ $transfer->cold_chain_excursion ? 'border-warning border-opacity-50 bg-warning-subtle bg-opacity-25' : 'border-success border-opacity-50 bg-success-subtle bg-opacity-25' }}">
+                <div class="d-flex align-items-start gap-3">
+                    <i class="bi {{ $transfer->cold_chain_excursion ? 'bi-exclamation-triangle-fill text-warning-emphasis' : 'bi-patch-check-fill text-success' }} fs-4"></i>
+                    <div>
+                        <div class="dc-eyebrow {{ $transfer->cold_chain_excursion ? 'text-warning-emphasis' : 'text-success-emphasis' }}">
+                            {{ $transfer->cold_chain_excursion ? 'Tanda Terima Digital — Peringatan Cold-Chain Excursion' : 'Tanda Terima Digital BDRS — Rantai Dingin Valid' }}
+                        </div>
+                        <p class="mb-1 small fw-medium text-dark mt-1">{{ $transfer->receipt_notes }}</p>
+                        <div class="dc-caption dc-tabular">
+                            Segel: <strong>{{ $transfer->seal_intact ? 'Utuh' : 'Rusak / Tidak Cocok' }}</strong> &middot;
+                            Suhu Tiba: <strong>{{ number_format((float) $transfer->arrival_temperature_c, 1) }} °C</strong> &middot;
+                            Diterima oleh <strong>{{ $transfer->receiver?->name }}</strong> pada {{ $transfer->received_at?->translatedFormat('d M Y, H:i') }} WIB
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         @if ($transfer->status === \App\Enums\TransferRequestStatus::REJECTED && $transfer->authorization_notes)
             <div class="dc-card p-4 mb-4 border-danger border-opacity-25 bg-danger-subtle bg-opacity-25">
                 <div class="d-flex align-items-start gap-3">
@@ -137,7 +156,12 @@
                                         <td><strong>{{ $item->component_type->value }}</strong></td>
                                         <td class="text-center fw-bold">{{ $item->quantity_requested }}</td>
                                         <td class="text-center">{{ $item->quantity_approved }}</td>
-                                        <td class="text-center text-success fw-semibold">{{ $item->quantity_received_ok }}</td>
+                                        <td class="text-center text-success fw-semibold">
+                                            {{ $item->quantity_received_ok }}
+                                            @if ($item->quantity_rejected_damaged > 0)
+                                                <div class="text-danger" style="font-size: 0.72rem;">({{ $item->quantity_rejected_damaged }} afkir/tolak)</div>
+                                            @endif
+                                        </td>
                                         <td class="text-secondary">
                                             @if (! empty($item->assigned_barcodes))
                                                 <div class="d-flex flex-wrap gap-1 mb-1">
@@ -193,7 +217,14 @@
                                 <div class="fw-semibold text-dark">Verifikasi Kedatangan BDRS RS</div>
                                 @if ($transfer->received_at)
                                     <div class="dc-caption dc-tabular">
-                                        Suhu Tiba: {{ number_format($transfer->arrival_temperature_c, 1) }} °C &middot; {{ $transfer->received_at->translatedFormat('d M Y, H:i') }} WIB
+                                        Suhu Tiba: <strong>{{ number_format((float) $transfer->arrival_temperature_c, 1) }} °C</strong> &middot;
+                                        Segel: <strong>{{ $transfer->seal_intact ? 'Utuh' : 'Rusak' }}</strong>
+                                    </div>
+                                    <div class="dc-caption">
+                                        Status Suhu: <strong class="{{ $transfer->cold_chain_excursion ? 'text-danger' : 'text-success' }}">{{ $transfer->cold_chain_excursion ? 'Excursion (Deviasi)' : 'Aman Terjaga' }}</strong>
+                                    </div>
+                                    <div class="dc-caption dc-tabular">
+                                        Penerima: {{ $transfer->receiver?->name }} &middot; {{ $transfer->received_at->translatedFormat('d M Y, H:i') }} WIB
                                     </div>
                                 @else
                                     <div class="dc-caption">Belum diterima di laboratorium BDRS.</div>
