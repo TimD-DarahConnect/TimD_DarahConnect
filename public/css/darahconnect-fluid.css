@@ -59,13 +59,17 @@
     -moz-osx-font-smoothing: grayscale;
 }
 
+html {
+    scroll-padding-top: 6rem;
+}
+
 body {
     background-color: var(--dc-canvas);
     color: var(--dc-ink);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* ==========================================================================
