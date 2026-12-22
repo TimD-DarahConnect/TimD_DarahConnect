@@ -15,7 +15,7 @@ class CreateEmergencyRequestTest extends DuskTestCase
     protected bool $seed = true;
 
     /**
-     * TC03_ER_01: Pencari Darah mengajukan permohonan darah darurat lengkap disertai surat rujukan.
+     * TC03_ERQ_01: Pencari Darah mengajukan permohonan darah darurat lengkap disertai surat rujukan.
      */
     public function test_seeker_can_submit_complete_emergency_request(): void
     {

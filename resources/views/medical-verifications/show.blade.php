@@ -357,39 +357,39 @@
                 </div>
 
                 <!-- Official Medical Verification Audit Trail -->
-                @if ($verificationLogs->isNotEmpty() || $bloodRequest->verified_at)
-                    <div class="dc-card p-4">
-                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                            <div>
-                                <div class="dc-eyebrow">Rekam Jejak Otorisasi</div>
-                                <h2 class="dc-title-3 mb-0 mt-1">Riwayat Verifikasi Petugas UDD</h2>
-                            </div>
-                            <i class="bi bi-journal-medical text-danger fs-4"></i>
+                <div class="dc-card p-4">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                        <div>
+                            <div class="dc-eyebrow">Rekam Jejak Otorisasi</div>
+                            <h2 class="dc-title-3 mb-0 mt-1">Riwayat Verifikasi Petugas UDD</h2>
                         </div>
+                        <i class="bi bi-journal-medical text-danger fs-4"></i>
+                    </div>
 
-                        <div class="vstack gap-3">
-                            @forelse ($verificationLogs as $log)
-                                <div class="p-3 rounded-3 bg-light border">
-                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
-                                        <span class="dc-pill {{ $log->decision->pillClass() }}">
-                                            <i class="bi {{ $log->decision->icon() }}"></i>
-                                            {{ $log->decision->label() }}
-                                        </span>
-                                        <span class="dc-caption dc-tabular">
-                                            {{ $log->decided_at->translatedFormat('d M Y, H:i') }} WIB
-                                        </span>
-                                    </div>
-                                    <div class="dc-caption text-dark mt-1">
-                                        Verifikator: <strong>{{ $log->reviewer?->name ?? 'Petugas UDD' }}</strong>
-                                        @if ($log->expires_at)
-                                            &middot; Masa aktif s.d. <strong class="dc-tabular">{{ $log->expires_at->translatedFormat('d M Y, H:i') }} WIB</strong>
-                                        @endif
-                                    </div>
-                                    @if ($log->notes)
-                                        <div class="small text-secondary mt-2">"{{ $log->notes }}"</div>
+                    <div class="vstack gap-3">
+                        @forelse ($verificationLogs as $log)
+                            <div class="p-3 rounded-3 bg-light border">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                                    <span class="dc-pill {{ $log->decision->pillClass() }}">
+                                        <i class="bi {{ $log->decision->icon() }}"></i>
+                                        {{ $log->decision->label() }}
+                                    </span>
+                                    <span class="dc-caption dc-tabular">
+                                        {{ $log->decided_at->translatedFormat('d M Y, H:i') }} WIB
+                                    </span>
+                                </div>
+                                <div class="dc-caption text-dark mt-1">
+                                    Verifikator: <strong>{{ $log->reviewer?->name ?? 'Petugas UDD' }}</strong>
+                                    @if ($log->expires_at)
+                                        &middot; Masa aktif s.d. <strong class="dc-tabular">{{ $log->expires_at->translatedFormat('d M Y, H:i') }} WIB</strong>
                                     @endif
                                 </div>
-                            @empty
+                                @if ($log->notes)
+                                    <div class="small text-secondary mt-2">"{{ $log->notes }}"</div>
+                                @endif
+                            </div>
+                        @empty
+                            @if ($bloodRequest->verified_at)
                                 <div class="p-3 rounded-3 bg-light border">
                                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
                                         <span class="dc-pill {{ $bloodRequest->status->pillClass() }}">
@@ -410,10 +410,15 @@
                                         <div class="small text-secondary mt-2">"{{ $bloodRequest->verification_notes }}"</div>
                                     @endif
                                 </div>
-                            @endforelse
-                        </div>
+                            @else
+                                <div class="p-3 rounded-3 bg-light border text-secondary small">
+                                    <i class="bi bi-clock-history me-1"></i>
+                                    Belum ada riwayat putusan verifikasi untuk permohonan ini.
+                                </div>
+                            @endif
+                        @endforelse
                     </div>
-                @endif
+                </div>
             </div>
 
             <!-- Right Column: Sticky Medical Referral Document Viewer -->

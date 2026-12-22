@@ -50,7 +50,7 @@
                 <input type="hidden" name="donor_commitment_id" value="{{ $selectedCommitment->id }}">
             @endif
 
-            <div class="row g-4 g-xl-5 align-items-start">
+            <div class="row g-4 g-xl-5">
                 <!-- Left Column: Donor Identity & Physical Vitals Form -->
                 <div class="col-lg-8">
                     <!-- Section 1: Identitas Pendonor & Sumber Check-In -->

@@ -12,15 +12,24 @@ class RequestVerification extends Model
     use HasFactory;
 
     protected $fillable = [
-        'blood_request_id', 'reviewer_id', 'decision', 'previous_status',
-        'resulting_status', 'expires_at', 'notes', 'decided_at',
+        'blood_request_id',
+        'reviewer_id',
+        'decision',
+        'previous_status',
+        'resulting_status',
+        'expires_at',
+        'notes',
+        'decided_at',
     ];
 
-    protected $casts = [
-        'decision' => VerificationDecision::class,
-        'expires_at' => 'datetime',
-        'decided_at' => 'datetime',
-    ];
+    protected function casts(): array
+    {
+        return [
+            'decision' => VerificationDecision::class,
+            'expires_at' => 'datetime',
+            'decided_at' => 'datetime',
+        ];
+    }
 
     public function bloodRequest(): BelongsTo
     {

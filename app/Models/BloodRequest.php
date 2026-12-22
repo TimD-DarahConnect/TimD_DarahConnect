@@ -7,47 +7,50 @@ use App\Enums\BloodRequestStatus;
 use App\Enums\BloodType;
 use App\Enums\Rhesus;
 use App\Enums\UrgencyLevel;
-use App\Models\Concerns\GeneratesUniqueCodes;
-use App\Models\Concerns\HasBloodGroupAndFacilityScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class BloodRequest extends Model
 {
-    use GeneratesUniqueCodes;
-    use HasBloodGroupAndFacilityScope;
     use HasFactory;
 
     protected $fillable = [
-        'request_code', 'requester_id', 'facility_id', 'patient_name', 'patient_age',
-        'patient_gender', 'patient_relationship', 'medical_record_number', 'ward_room',
-        'clinical_diagnosis', 'hemoglobin_level', 'blood_type', 'rhesus', 'component_type',
-        'bags_needed', 'bags_fulfilled', 'urgency_level', 'needed_at', 'additional_notes',
-        'doctor_name', 'referral_letter_path', 'referral_letter_original_name',
-        'referral_letter_mime', 'referral_letter_size', 'status', 'submitted_at',
-        'verified_by', 'verified_at', 'verification_notes', 'expires_at',
-        'cancelled_at', 'cancellation_reason',
-    ];
-
-    protected $casts = [
-        'patient_age' => 'integer',
-        'hemoglobin_level' => 'float',
-        'blood_type' => BloodType::class,
-        'rhesus' => Rhesus::class,
-        'component_type' => BloodComponent::class,
-        'bags_needed' => 'integer',
-        'bags_fulfilled' => 'integer',
-        'urgency_level' => UrgencyLevel::class,
-        'needed_at' => 'datetime',
-        'referral_letter_size' => 'integer',
-        'status' => BloodRequestStatus::class,
-        'submitted_at' => 'datetime',
-        'verified_at' => 'datetime',
-        'expires_at' => 'datetime',
-        'cancelled_at' => 'datetime',
+        'request_code',
+        'requester_id',
+        'facility_id',
+        'patient_name',
+        'patient_age',
+        'patient_gender',
+        'patient_relationship',
+        'medical_record_number',
+        'ward_room',
+        'clinical_diagnosis',
+        'hemoglobin_level',
+        'blood_type',
+        'rhesus',
+        'component_type',
+        'bags_needed',
+        'bags_fulfilled',
+        'urgency_level',
+        'needed_at',
+        'additional_notes',
+        'doctor_name',
+        'referral_letter_path',
+        'referral_letter_original_name',
+        'referral_letter_mime',
+        'referral_letter_size',
+        'status',
+        'submitted_at',
+        'verified_by',
+        'verified_at',
+        'verification_notes',
+        'expires_at',
+        'cancelled_at',
+        'cancellation_reason',
     ];
 
     protected static function booted(): void
@@ -59,9 +62,34 @@ class BloodRequest extends Model
         });
     }
 
+    protected function casts(): array
+    {
+        return [
+            'patient_age' => 'integer',
+            'hemoglobin_level' => 'float',
+            'blood_type' => BloodType::class,
+            'rhesus' => Rhesus::class,
+            'component_type' => BloodComponent::class,
+            'bags_needed' => 'integer',
+            'bags_fulfilled' => 'integer',
+            'urgency_level' => UrgencyLevel::class,
+            'needed_at' => 'datetime',
+            'referral_letter_size' => 'integer',
+            'status' => BloodRequestStatus::class,
+            'submitted_at' => 'datetime',
+            'verified_at' => 'datetime',
+            'expires_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+        ];
+    }
+
     public static function generateUniqueCode(): string
     {
-        return self::generateUniqueDailyCode('request_code', 'DC-REQ');
+        do {
+            $code = 'DC-REQ-'.now()->format('ymd').'-'.Str::upper(Str::random(4));
+        } while (self::where('request_code', $code)->exists());
+
+        return $code;
     }
 
     public function requester(): BelongsTo
@@ -105,7 +133,10 @@ class BloodRequest extends Model
     {
         return $query
             ->where('status', BloodRequestStatus::ACTIVE->value)
-            ->where(fn (Builder $q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+            ->where(function (Builder $q): void {
+                $q->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            });
     }
 
     public function scopeOrderByUrgency(Builder $query): Builder
@@ -115,6 +146,14 @@ class BloodRequest extends Model
         );
     }
 
+    public function getBloodGroupLabelAttribute(): string
+    {
+        $bt = $this->blood_type instanceof BloodType ? $this->blood_type->value : (string) $this->blood_type;
+        $rh = $this->rhesus instanceof Rhesus ? $this->rhesus->value : (string) $this->rhesus;
+
+        return $bt.$rh;
+    }
+
     public function getRemainingBagsAttribute(): int
     {
         return max(0, (int) $this->bags_needed - (int) $this->bags_fulfilled);
@@ -122,9 +161,11 @@ class BloodRequest extends Model
 
     public function getFulfillmentPercentageAttribute(): int
     {
-        return $this->bags_needed > 0
-            ? (int) min(100, round(($this->bags_fulfilled / $this->bags_needed) * 100))
-            : 0;
+        if ($this->bags_needed <= 0) {
+            return 0;
+        }
+
+        return (int) min(100, round(($this->bags_fulfilled / $this->bags_needed) * 100));
     }
 
     public function getHemoglobinSeverityLabelAttribute(): ?string
@@ -152,18 +193,13 @@ class BloodRequest extends Model
 
     public function isEditableByRequester(): bool
     {
-        return $this->status instanceof BloodRequestStatus && $this->status->isEditableByRequester();
+        return $this->status instanceof BloodRequestStatus
+            && $this->status->isEditableByRequester();
     }
 
     public function isCancellableByRequester(): bool
     {
-        return $this->status instanceof BloodRequestStatus && $this->status->isCancellableByRequester();
-    }
-
-    public function acceptsNewPledges(): bool
-    {
-        $isExpired = $this->expires_at !== null && $this->expires_at->isPast();
-
-        return $this->status === BloodRequestStatus::ACTIVE && ! $isExpired && $this->remaining_bags > 0;
+        return $this->status instanceof BloodRequestStatus
+            && $this->status->isCancellableByRequester();
     }
 }

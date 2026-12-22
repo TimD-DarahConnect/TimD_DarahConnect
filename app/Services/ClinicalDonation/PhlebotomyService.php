@@ -28,20 +28,6 @@ class PhlebotomyService
         User $phlebotomist,
         array $payload
     ): BloodDonation {
-        $donor = $this->assertEligibleForPhlebotomy($examination);
-        $normalized = $this->normalizePhlebotomyPayload($donor, $payload);
-
-        return DB::transaction(function () use ($examination, $donor, $phlebotomist, $normalized): BloodDonation {
-            $donation = $this->persistDonation($examination, $phlebotomist, $normalized);
-            $this->syncDonorProfile($donor, $normalized);
-            $this->closeLinkedBookingAndCommitment($examination, $normalized['collected_at']);
-
-            return $donation;
-        });
-    }
-
-    private function assertEligibleForPhlebotomy(PhysicalExamination $examination): User
-    {
         if (! $examination->isEligible()) {
             throw ValidationException::withMessages([
                 'physical_examination_id' => 'Pendonor dengan status penundaan klinis tidak dapat diproses ke ruang flebotomi.',
@@ -55,115 +41,105 @@ class PhlebotomyService
         }
 
         $examination->loadMissing(['donor', 'booking', 'commitment']);
-        if (! $examination->donor) {
+        $donor = $examination->donor;
+
+        if (! $donor) {
             throw ValidationException::withMessages([
                 'physical_examination_id' => 'Data identitas pendonor pada pemeriksaan fisik tidak ditemukan.',
             ]);
         }
 
-        return $examination->donor;
-    }
-
-    /**
-     * @param  array<string, mixed>  $payload
-     * @return array<string, mixed>
-     */
-    private function normalizePhlebotomyPayload(User $donor, array $payload): array
-    {
         $rawBarcode = trim((string) ($payload['bag_barcode'] ?? ''));
-        $barcode = $rawBarcode !== '' ? Str::upper($rawBarcode) : BloodDonation::generateUniqueBagBarcode();
+        $normalizedBarcode = $rawBarcode !== ''
+            ? Str::upper($rawBarcode)
+            : BloodDonation::generateUniqueBagBarcode();
 
-        if (BloodDonation::where('bag_barcode', $barcode)->exists()) {
+        if (BloodDonation::where('bag_barcode', $normalizedBarcode)->exists()) {
             throw ValidationException::withMessages([
-                'bag_barcode' => "Nomor barcode kantong {$barcode} sudah terdaftar di sistem. Gunakan label barcode fisik yang unik.",
+                'bag_barcode' => "Nomor barcode kantong {$normalizedBarcode} sudah terdaftar di sistem. Gunakan label barcode fisik yang unik.",
             ]);
         }
 
-        $notes = isset($payload['reaction_notes']) ? trim((string) $payload['reaction_notes']) : '';
+        $bloodType = $donor->blood_type?->value
+            ?? (string) ($payload['blood_type'] ?? BloodType::O->value);
+        $rhesus = $donor->rhesus?->value
+            ?? (string) ($payload['rhesus'] ?? Rhesus::POSITIVE->value);
 
-        return [
-            'donor_id' => $donor->id,
-            'bag_barcode' => $barcode,
-            'blood_type' => $donor->blood_type?->value ?? (string) ($payload['blood_type'] ?? BloodType::O->value),
-            'rhesus' => $donor->rhesus?->value ?? (string) ($payload['rhesus'] ?? Rhesus::POSITIVE->value),
-            'component_type' => (string) $payload['component_type'],
-            'bag_type' => (string) $payload['bag_type'],
-            'volume_ml' => (int) $payload['volume_ml'],
-            'venipuncture_arm' => (string) $payload['venipuncture_arm'],
-            'duration_minutes' => (int) $payload['duration_minutes'],
-            'donor_reaction' => (string) $payload['donor_reaction'],
-            'reaction_notes' => $notes !== '' ? $notes : null,
-            'collected_at' => ! empty($payload['collected_at']) ? Carbon::parse((string) $payload['collected_at']) : now(),
-        ];
-    }
+        $collectedAt = ! empty($payload['collected_at'])
+            ? Carbon::parse((string) $payload['collected_at'])
+            : now();
 
-    /**
-     * @param  array<string, mixed>  $normalized
-     */
-    private function persistDonation(PhysicalExamination $examination, User $phlebotomist, array $normalized): BloodDonation
-    {
-        return BloodDonation::create([
-            'bag_barcode' => $normalized['bag_barcode'],
-            'physical_examination_id' => $examination->id,
-            'facility_id' => $examination->facility_id,
-            'donor_id' => $normalized['donor_id'],
-            'phlebotomist_id' => $phlebotomist->id,
-            'blood_type' => $normalized['blood_type'],
-            'rhesus' => $normalized['rhesus'],
-            'component_type' => $normalized['component_type'],
-            'bag_type' => $normalized['bag_type'],
-            'volume_ml' => $normalized['volume_ml'],
-            'venipuncture_arm' => $normalized['venipuncture_arm'],
-            'duration_minutes' => $normalized['duration_minutes'],
-            'donor_reaction' => $normalized['donor_reaction'],
-            'reaction_notes' => $normalized['reaction_notes'],
-            'status' => BloodDonationStatus::AWAITING_IMLTD,
-            'collected_at' => $normalized['collected_at'],
-        ]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $normalized
-     */
-    private function syncDonorProfile(User $donor, array $normalized): void
-    {
-        /** @var Carbon $collectedAt */
-        $collectedAt = $normalized['collected_at'];
-        $updates = [];
-
-        if ($donor->last_donated_at === null || $donor->last_donated_at->lt($collectedAt->copy()->startOfDay())) {
-            $updates['last_donated_at'] = $collectedAt->toDateString();
-        }
-        if ($donor->blood_type === null) {
-            $updates['blood_type'] = $normalized['blood_type'];
-        }
-        if ($donor->rhesus === null) {
-            $updates['rhesus'] = $normalized['rhesus'];
-        }
-
-        if ($updates !== []) {
-            $donor->update($updates);
-        }
-    }
-
-    private function closeLinkedBookingAndCommitment(PhysicalExamination $examination, Carbon $collectedAt): void
-    {
-        $booking = $examination->booking;
-        if ($booking && in_array($booking->status, [DonorBookingStatus::CONFIRMED, DonorBookingStatus::CHECKED_IN], true)) {
-            $booking->update([
-                'status' => DonorBookingStatus::COMPLETED,
-                'checked_in_at' => $booking->checked_in_at ?? $examination->examined_at ?? $collectedAt,
+        return DB::transaction(function () use (
+            $examination,
+            $donor,
+            $phlebotomist,
+            $normalizedBarcode,
+            $bloodType,
+            $rhesus,
+            $payload,
+            $collectedAt
+        ): BloodDonation {
+            $donation = BloodDonation::create([
+                'bag_barcode' => $normalizedBarcode,
+                'physical_examination_id' => $examination->id,
+                'facility_id' => $examination->facility_id,
+                'donor_id' => $donor->id,
+                'phlebotomist_id' => $phlebotomist->id,
+                'blood_type' => $bloodType,
+                'rhesus' => $rhesus,
+                'component_type' => (string) $payload['component_type'],
+                'bag_type' => (string) $payload['bag_type'],
+                'volume_ml' => (int) $payload['volume_ml'],
+                'venipuncture_arm' => (string) $payload['venipuncture_arm'],
+                'duration_minutes' => (int) $payload['duration_minutes'],
+                'donor_reaction' => (string) $payload['donor_reaction'],
+                'reaction_notes' => isset($payload['reaction_notes']) && trim((string) $payload['reaction_notes']) !== ''
+                    ? trim((string) $payload['reaction_notes'])
+                    : null,
+                'status' => BloodDonationStatus::AWAITING_IMLTD,
+                'collected_at' => $collectedAt,
             ]);
-        }
 
-        $commitment = $examination->commitment;
-        if ($commitment && in_array($commitment->status, [DonorCommitmentStatus::COMMITTED, DonorCommitmentStatus::ARRIVED], true)) {
-            $commitment->update([
-                'status' => DonorCommitmentStatus::COMPLETED,
-                'arrived_at' => $commitment->arrived_at ?? $examination->examined_at ?? $collectedAt,
-                'completed_at' => $collectedAt,
-            ]);
-        }
+            // Update donor cooldown baseline (users.last_donated_at) & fill blood group if missing
+            $donorUpdates = [];
+            if ($donor->last_donated_at === null || $donor->last_donated_at->lt($collectedAt->copy()->startOfDay())) {
+                $donorUpdates['last_donated_at'] = $collectedAt->toDateString();
+            }
+            if ($donor->blood_type === null) {
+                $donorUpdates['blood_type'] = $bloodType;
+            }
+            if ($donor->rhesus === null) {
+                $donorUpdates['rhesus'] = $rhesus;
+            }
+            if ($donorUpdates !== []) {
+                $donor->update($donorUpdates);
+            }
+
+            // Close linked DonorBooking -> completed
+            if ($examination->booking && in_array($examination->booking->status, [
+                DonorBookingStatus::CONFIRMED,
+                DonorBookingStatus::CHECKED_IN,
+            ], true)) {
+                $examination->booking->update([
+                    'status' => DonorBookingStatus::COMPLETED,
+                    'checked_in_at' => $examination->booking->checked_in_at ?? $examination->examined_at ?? $collectedAt,
+                ]);
+            }
+
+            // Close linked DonorCommitment -> completed
+            if ($examination->commitment && in_array($examination->commitment->status, [
+                DonorCommitmentStatus::COMMITTED,
+                DonorCommitmentStatus::ARRIVED,
+            ], true)) {
+                $examination->commitment->update([
+                    'status' => DonorCommitmentStatus::COMPLETED,
+                    'arrived_at' => $examination->commitment->arrived_at ?? $examination->examined_at ?? $collectedAt,
+                    'completed_at' => $collectedAt,
+                ]);
+            }
+
+            return $donation;
+        });
     }
 
     /**
@@ -172,11 +148,53 @@ class PhlebotomyService
     public function renderBagBarcodeSvg(string $code): string
     {
         $clean = preg_replace('/[^A-Z0-9\-_]/', '', Str::upper($code)) ?: 'DC-FLB';
-        [$bars, $totalWidth] = $this->encodeBarcodeBars($clean);
+        $bars = [];
+        $x = 8;
+
+        // Quiet zone + start guard bars
+        $bars[] = [$x, 2];
+        $x += 4;
+        $bars[] = [$x, 1];
+        $x += 3;
+        $bars[] = [$x, 2];
+        $x += 5;
+
+        $chars = str_split($clean);
+        foreach ($chars as $char) {
+            $ord = ord($char);
+            $pattern = [
+                (($ord >> 0) & 1) ? 3 : 1,
+                (($ord >> 1) & 1) ? 2 : 1,
+                (($ord >> 2) & 1) ? 3 : 1,
+                (($ord >> 3) & 1) ? 2 : 1,
+                (($ord >> 4) & 1) ? 3 : 1,
+                (($ord >> 5) & 1) ? 2 : 1,
+            ];
+
+            foreach ($pattern as $idx => $width) {
+                if ($idx % 2 === 0) {
+                    $bars[] = [$x, $width];
+                }
+                $x += $width + 1;
+            }
+            $x += 1;
+        }
+
+        // Stop guard bars
+        $bars[] = [$x, 2];
+        $x += 4;
+        $bars[] = [$x, 1];
+        $x += 3;
+        $bars[] = [$x, 2];
+        $totalWidth = $x + 10;
 
         $rects = '';
         foreach ($bars as [$barX, $barW]) {
-            $rects .= sprintf('<rect x="%d" y="6" width="%d" height="48" fill="#0f172a" />', $barX, $barW);
+            $rects .= sprintf(
+                '<rect x="%d" y="6" width="%d" height="48" fill="#0f172a" />',
+                $barX,
+                $barW
+            );
         }
 
         $escaped = htmlspecialchars($clean, ENT_QUOTES, 'UTF-8');
@@ -189,33 +207,5 @@ class PhlebotomyService
             (int) floor($totalWidth / 2),
             $escaped
         );
-    }
-
-    /**
-     * @return array{0: array<int, array{0: int, 1: int}>, 1: int}
-     */
-    private function encodeBarcodeBars(string $clean): array
-    {
-        $bars = [[8, 2], [12, 1], [15, 2]];
-        $x = 20;
-
-        foreach (str_split($clean) as $char) {
-            $ord = ord($char);
-            for ($bit = 0; $bit < 6; $bit++) {
-                $isBar = ($bit % 2 === 0);
-                $width = (($ord >> $bit) & 1) ? ($isBar ? 3 : 2) : 1;
-                if ($isBar) {
-                    $bars[] = [$x, $width];
-                }
-                $x += $width + 1;
-            }
-            $x += 1;
-        }
-
-        $bars[] = [$x, 2];
-        $bars[] = [$x + 4, 1];
-        $bars[] = [$x + 7, 2];
-
-        return [$bars, $x + 17];
     }
 }
