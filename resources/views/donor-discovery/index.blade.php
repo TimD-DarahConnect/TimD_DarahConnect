@@ -133,7 +133,17 @@
                 </p>
             </div>
 
-            <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="d-flex flex-wrap flex-lg-nowrap align-items-center justify-content-lg-end gap-2 flex-shrink-0">
+                @auth
+                    @if (auth()->user()->isDonor())
+                        <a href="{{ route('discovery.bookmarks') }}" class="btn btn-dc-secondary btn-sm">
+                            <i class="bi bi-bookmark-heart-fill text-danger"></i>
+                            <span>Permohonan Tersimpan</span>
+                            <span id="watchlistCountBadge" class="badge rounded-pill text-bg-danger dc-tabular">{{ $bookmarkedCount ?? 0 }}</span>
+                        </a>
+                    @endif
+                @endauth
+
                 <button type="button" id="useGpsBtn" class="btn btn-dc-secondary btn-sm">
                     <i class="bi bi-crosshair"></i>
                     <span>Gunakan Lokasi GPS Saya</span>
@@ -423,7 +433,7 @@
                             </select>
                         </div>
 
-                        <div class="col-12 {{ $isBestMatchTab ? 'col-md-5 col-xl-6' : 'col-md-6 col-xl-6' }}">
+                        <div class="col-12 {{ $isBestMatchTab ? 'col-md-6 col-xl-6' : 'col-md-6 col-xl-5' }}">
                             <label for="filterSearchQuery" class="form-label small mb-1">Pencarian Kata Kunci</label>
                             <div class="input-group input-group-sm">
                                 <span class="input-group-text bg-white border-end-0 text-secondary">
@@ -458,7 +468,7 @@
                         </div>
 
                         @if (! $isBestMatchTab)
-                            <div class="col-12 col-xl-6">
+                            <div class="col-12 col-xl-7">
                                 <div class="d-flex flex-wrap align-items-center justify-content-xl-end gap-1" role="navigation" aria-label="Urutkan permohonan">
                                     @php
                                         $sortOptions = [
@@ -703,7 +713,35 @@
                                         </div>
                                     </div>
 
-                                    <div class="d-flex align-items-center gap-2">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        @auth
+                                            @if (auth()->user()->isDonor())
+                                                @php $isSaved = in_array($item->id, $bookmarkedIds ?? [], true); @endphp
+                                                <form action="{{ route('discovery.bookmark.toggle', $item) }}" method="POST" class="d-inline js-bookmark-form">
+                                                    @csrf
+                                                        <button
+                                                        type="submit"
+                                                        class="btn {{ $isSaved ? 'btn-dc-soft text-danger border-danger-subtle' : 'btn-dc-secondary' }} btn-sm js-bookmark-btn"
+                                                        data-bookmarked="{{ $isSaved ? '1' : '0' }}"
+                                                        title="{{ $isSaved ? 'Hapus dari Permohonan Tersimpan' : 'Simpan Permohonan' }}"
+                                                    >
+                                                        <i class="bi {{ $isSaved ? 'bi-bookmark-fill text-danger' : 'bi-bookmark' }}"></i>
+                                                        <span>{{ $isSaved ? 'Tersimpan' : 'Simpan' }}</span>
+                                                    </button>
+                                                </form>
+                                            @endif
+                                        @endauth
+
+                                        <button
+                                            type="button"
+                                            class="btn btn-dc-secondary btn-sm js-share-link-btn"
+                                            data-share-url="{{ $item->getAttribute('share_text') }}"
+                                            title="Salin info & tautan resmi permohonan ini"
+                                        >
+                                            <i class="bi bi-share"></i>
+                                            <span>Bagikan</span>
+                                        </button>
+
                                         @if ($item->facility?->latitude !== null && $item->facility?->longitude !== null)
                                             <button
                                                 type="button"
@@ -942,6 +980,64 @@ document.addEventListener('DOMContentLoaded', () => {
             );
         });
     }
+
+    // Share official link (copy to clipboard with feedback)
+    document.querySelectorAll('.js-share-link-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const url = btn.dataset.shareUrl;
+            const labelEl = btn.querySelector('span');
+            try {
+                await navigator.clipboard.writeText(url);
+                if (labelEl) labelEl.textContent = 'Tersalin!';
+                setTimeout(() => {
+                    if (labelEl) labelEl.textContent = 'Bagikan';
+                }, 1800);
+            } catch {
+                window.prompt('Salin tautan resmi permohonan darah:', url);
+            }
+        });
+    });
+
+    // AJAX bookmark toggle for seamless watchlist saving
+    document.querySelectorAll('.js-bookmark-form').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const btn = form.querySelector('.js-bookmark-btn');
+            const icon = btn?.querySelector('i');
+            const label = btn?.querySelector('span');
+            if (btn) btn.disabled = true;
+
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': form.querySelector('input[name="_token"]')?.value || '',
+                    },
+                });
+                if (!response.ok) throw new Error('Request failed');
+                const data = await response.json();
+
+                if (btn && icon && label) {
+                    const saved = Boolean(data.bookmarked);
+                    btn.dataset.bookmarked = saved ? '1' : '0';
+                    btn.className = `btn ${saved ? 'btn-dc-soft text-danger border-danger-subtle' : 'btn-dc-secondary'} btn-sm js-bookmark-btn`;
+                    icon.className = `bi ${saved ? 'bi-bookmark-fill text-danger' : 'bi-bookmark'}`;
+                    label.textContent = saved ? 'Tersimpan' : 'Simpan';
+                }
+
+                const badge = document.getElementById('watchlistCountBadge');
+                if (badge && typeof data.count === 'number') {
+                    badge.textContent = String(data.count);
+                }
+            } catch {
+                form.submit();
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+    });
 });
 </script>
 @endpush
