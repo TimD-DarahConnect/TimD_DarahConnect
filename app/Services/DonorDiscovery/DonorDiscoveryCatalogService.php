@@ -7,6 +7,7 @@ use App\Enums\BloodType;
 use App\Enums\Rhesus;
 use App\Enums\UrgencyLevel;
 use App\Models\BloodRequest;
+use App\Models\BloodRequestBookmark;
 use App\Models\Region;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -51,10 +52,19 @@ class DonorDiscoveryCatalogService
             ? $this->loadBestMatchCatalog($context)
             : $this->loadAllActiveCatalog($context);
 
+        $bookmarkedIds = ($user !== null && $user->isDonor())
+            ? BloodRequestBookmark::query()
+                ->where('user_id', $user->id)
+                ->pluck('blood_request_id')
+                ->all()
+            : [];
+
         return array_merge($filters, [
             'bestMatchReadiness' => $readiness,
             'allActiveRequestsCount' => $counts['all'],
             'bestMatchTotalCount' => $counts['best_match'],
+            'bookmarkedIds' => $bookmarkedIds,
+            'bookmarkedCount' => count($bookmarkedIds),
             'requests' => $sortedItems,
             'origin' => $origin,
             'compatibilityReachSummary' => $reachSummary,
@@ -88,8 +98,31 @@ class DonorDiscoveryCatalogService
         $bloodRequest->setAttribute('distance_label', $this->geospatialService->formatDistance($distanceKm));
         $bloodRequest->setAttribute('estimated_minutes', $this->geospatialService->estimateTravelMinutes($distanceKm));
         $bloodRequest->setAttribute('masked_patient_name', $this->maskPatientName((string) $bloodRequest->patient_name));
+        $bloodRequest->setAttribute('share_text', $this->buildShareText($bloodRequest));
 
         return $bloodRequest;
+    }
+
+    /**
+     * Build a structured, ready-to-share official message containing clinical need and canonical URL.
+     */
+    public function buildShareText(BloodRequest $bloodRequest): string
+    {
+        return implode("\n", [
+            '[DarahConnect] Permohonan Darah Darurat',
+            sprintf(
+                'Butuh: %d kantong %s (%s)',
+                $bloodRequest->remaining_bags,
+                $bloodRequest->blood_group_label,
+                $bloodRequest->component_type->value
+            ),
+            sprintf('Lokasi: %s', $bloodRequest->facility?->name ?? 'Faskes Terverifikasi'),
+            sprintf('Urgensi: %s', $bloodRequest->urgency_level->label()),
+            sprintf('Kode Kasus: %s', $bloodRequest->request_code),
+            '',
+            'Bantu atau bagikan tautan resmi ini kepada kerabat yang cocok:',
+            route('discovery.show', $bloodRequest),
+        ]);
     }
 
     public function maskPatientName(string $name): string

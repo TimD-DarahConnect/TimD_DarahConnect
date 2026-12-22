@@ -71,10 +71,43 @@
                 </div>
             </div>
 
-            <a href="{{ route('discovery.index') }}" class="btn btn-dc-secondary">
-                <i class="bi bi-arrow-left"></i>
-                Kembali ke Katalog
-            </a>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                @auth
+                    @if (auth()->user()->isDonor())
+                        <form action="{{ route('discovery.bookmark.toggle', $bloodRequest) }}" method="POST" class="d-inline">
+                            @csrf
+                            <button type="submit" class="btn {{ $isBookmarked ? 'btn-dc-soft text-danger border-danger-subtle' : 'btn-dc-secondary' }}">
+                                <i class="bi {{ $isBookmarked ? 'bi-bookmark-fill text-danger' : 'bi-bookmark' }}"></i>
+                                <span>{{ $isBookmarked ? 'Tersimpan' : 'Simpan Permohonan' }}</span>
+                            </button>
+                        </form>
+                        <a href="{{ route('discovery.bookmarks') }}" class="btn btn-dc-secondary">
+                            <i class="bi bi-bookmark-heart"></i>
+                            Permohonan Tersimpan
+                        </a>
+                    @endif
+                @endauth
+
+                <button type="button" id="copyOfficialLinkBtn" class="btn btn-dc-secondary" data-share-url="{{ $shareText }}">
+                    <i class="bi bi-link-45deg"></i>
+                    <span>Salin Tautan Resmi</span>
+                </button>
+
+                <a
+                    href="https://wa.me/?text={{ urlencode($shareText) }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-dc-secondary"
+                >
+                    <i class="bi bi-whatsapp text-success"></i>
+                    <span>Bagikan WhatsApp</span>
+                </a>
+
+                <a href="{{ route('discovery.index') }}" class="btn btn-dc-secondary">
+                    <i class="bi bi-arrow-left"></i>
+                    Kembali ke Katalog
+                </a>
+            </div>
         </div>
 
         <div class="row g-4 align-items-start">
@@ -379,4 +412,24 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 @endif
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const copyBtn = document.getElementById('copyOfficialLinkBtn');
+    if (copyBtn) {
+        copyBtn.addEventListener('click', async () => {
+            const url = copyBtn.dataset.shareUrl;
+            const label = copyBtn.querySelector('span');
+            try {
+                await navigator.clipboard.writeText(url);
+                if (label) label.textContent = 'Tautan Tersalin!';
+                setTimeout(() => {
+                    if (label) label.textContent = 'Salin Tautan Resmi';
+                }, 2000);
+            } catch {
+                window.prompt('Salin tautan resmi permohonan darah:', url);
+            }
+        });
+    }
+});
+</script>
 @endpush
