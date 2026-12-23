@@ -8,12 +8,12 @@ use App\Enums\UrgencyLevel;
 use App\Enums\VerificationDecision;
 use App\Models\RequestVerification;
 
-class TC08_VER_01_Test extends DuskTestCase
+class TC08_HIS_01_Test extends DuskTestCase
 {
     /**
-     * TC08_VER_01: Menguji tampilan, filter, dan detail Riwayat Verifikasi Permohonan Darah.
+     * TC08_HIS_01: Menguji tampilan, filter, dan detail Riwayat Verifikasi Permohonan Darah.
      */
-    public function test_TC08_VER_01_petugas_udd_melihat_dan_memfilter_riwayat_verifikasi(): void
+    public function test_TC08_HIS_01_petugas_udd_melihat_dan_memfilter_riwayat_verifikasi(): void
     {
         $approvedRequest = $this->createBloodRequest([
             'request_code' => 'DC-REQ-HIS001',
@@ -67,7 +67,7 @@ class TC08_VER_01_Test extends DuskTestCase
                 ->assertSee('Riwayat Verifikasi Petugas UDD')
                 ->assertSee('Disetujui & Dipublikasikan')
                 ->assertSee('Surat rujukan DPJP lengkap dan terverifikasi resmi.')
-                ->screenshot('TC08_VER_01');
+                ->screenshot('TC08_HIS_01');
         });
     }
 }
